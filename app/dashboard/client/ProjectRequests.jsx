@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Skeleton, Spinner, Toast } from "../../components/UiEffects";
+import { SectionRow } from "../../components/DashboardPrimitives";
 
 const projectTypes = ["Web Application", "Mobile App", "Desktop Software", "E-commerce", "ERP/Management System", "API/Backend Service", "Data/AI Project", "Other"];
 const priorities = ["Must Have", "Should Have", "Nice to Have"];
@@ -26,6 +27,7 @@ export default function ProjectRequests() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [formOpen, setFormOpen] = useState(false);
 
   const loadRequests = useCallback(async (initial = false) => {
     if (initial) setLoading(true);
@@ -55,6 +57,7 @@ export default function ProjectRequests() {
   }
 
   function startEditing(request) {
+    setFormOpen(true);
     setEditingId(request._id);
     setForm({
       title: request.title || "",
@@ -70,6 +73,7 @@ export default function ProjectRequests() {
   function resetForm() {
     setEditingId("");
     setForm(emptyForm());
+    setFormOpen(false);
   }
 
   async function submitRequest(event) {
@@ -116,46 +120,28 @@ export default function ProjectRequests() {
   }
 
   return (
-    <section className="mt-10 border-t border-[#e2e7dd] pt-8">
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold text-[#203a2d]">My Project Requests</h2>
-          <p className="mt-1 text-sm text-[#718074]">Describe the work you would like the team to review.</p>
-        </div>
-        <span className="text-sm text-[#718074]">{requests.length} {requests.length === 1 ? "request" : "requests"}</span>
-      </div>
-
+    <SectionRow eyebrow="Start something new" title="My Project Requests" description="Your submissions and the team's replies, all in one place." action={<button type="button" onClick={() => { setEditingId(""); setForm(emptyForm()); setFormOpen(true); setError(""); }} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#214b3a] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#18392c]"><span aria-hidden="true">＋</span>Request a new project</button>}>
       {error && <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"><span>{error}</span><button type="button" onClick={() => loadRequests(true)} className="font-semibold underline">Retry</button></div>}
       <Toast key={notice} message={notice} onDismiss={() => setNotice("")} />
-
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(18rem,0.9fr)]">
-        <div className="space-y-3">
-          {loading ? <RequestSkeleton /> : requests.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[#cbd6c9] bg-white px-6 py-10 text-center">
-              <p className="font-semibold text-[#203a2d]">No project requests yet</p>
-              <p className="mt-2 text-sm text-[#718074]">Your submissions and their review updates will appear here.</p>
-            </div>
-          ) : requests.map((request) => {
-            const editable = ["Submitted", "Needs Clarification"].includes(request.status);
-            return (
-              <article key={request._id} className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-[#e2e7dd] sm:p-5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h3 className="font-semibold text-[#203a2d]">{request.title}</h3>
-                    <p className="mt-1 text-sm text-[#718074]">{request.projectType} · Deadline {new Date(request.expectedDeadline).toLocaleDateString()}</p>
-                  </div>
-                  <span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusStyles[request.status] || "bg-slate-100 text-slate-700"}`}>{request.status}</span>
-                </div>
-                {request.adminResponseMessage && <div className="mt-4 rounded-lg bg-[#f3f5ef] p-3 text-sm leading-6 text-[#42574a]"><span className="font-semibold">Team response: </span>{request.adminResponseMessage}</div>}
-                {request.convertedProject && <p className="mt-3 text-xs font-medium text-emerald-700">Accepted and added to your projects.</p>}
-                {editable && <div className="mt-4 flex gap-2 border-t border-[#edf0e9] pt-3"><button type="button" onClick={() => startEditing(request)} className="rounded-lg border border-[#cbd6c9] px-3 py-1.5 text-sm font-semibold text-[#365541] hover:bg-[#f7f7f2]">Edit</button><button type="button" onClick={() => cancelRequest(request)} className="rounded-lg px-3 py-1.5 text-sm font-semibold text-rose-700 hover:bg-rose-50">Cancel request</button></div>}
-              </article>
-            );
-          })}
+      {loading ? <RequestSkeleton /> : requests.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-[#cbd6c9] bg-white px-6 py-8 text-center">
+          <p className="font-semibold text-[#203a2d]">No requests yet</p>
+          <p className="mt-1 text-sm text-[#718074]">When you ask for a project, its progress will show here.</p>
         </div>
+      ) : <div className="space-y-3">{requests.map((request) => {
+        const editable = ["Submitted", "Needs Clarification"].includes(request.status);
+        return <article key={request._id} className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-[#e2e7dd] transition hover:-translate-y-0.5 hover:shadow-md sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><h3 className="font-semibold text-[#203a2d]">{request.title}</h3><p className="mt-1 text-sm text-[#718074]">{request.projectType} · Expected {new Date(request.expectedDeadline).toLocaleDateString()}</p></div><span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusStyles[request.status] || "bg-slate-100 text-slate-700"}`}>{request.status}</span></div>
+          {request.adminResponseMessage && <div className="mt-4 rounded-xl bg-[#f3f5ef] px-4 py-3 text-sm leading-6 text-[#42574a]"><span className="font-semibold">Reply from the team: </span>{request.adminResponseMessage}</div>}
+          {request.convertedProject && <p className="mt-3 text-sm font-semibold text-emerald-800">Your project is now in My Projects.</p>}
+          {editable && <div className="mt-3 flex flex-wrap gap-2 border-t border-[#edf0e9] pt-3"><button type="button" onClick={() => startEditing(request)} className="rounded-lg border border-[#cbd6c9] px-3 py-2 text-sm font-semibold text-[#365541] hover:bg-[#f7f7f2]">Edit request</button><button type="button" onClick={() => cancelRequest(request)} className="rounded-lg px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50">Cancel request</button></div>}
+        </article>;
+      })}</div>}
 
-        <form onSubmit={submitRequest} className="space-y-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-[#e2e7dd]">
-          <div className="flex items-center justify-between gap-2"><h3 className="font-semibold text-[#203a2d]">{editingId ? "Edit request" : "New request"}</h3>{editingId && <button type="button" onClick={resetForm} className="text-sm font-semibold text-[#66816d]">Cancel edit</button>}</div>
+      {formOpen && <div className="modal-backdrop fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#17281e]/45 p-3 sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) resetForm(); }}>
+        <div role="dialog" aria-modal="true" aria-labelledby="client-request-title" className="modal-panel my-auto max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-[#fbfcf9] p-5 shadow-2xl sm:p-7">
+        <form onSubmit={submitRequest} className="space-y-4">
+          <div className="flex items-start justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-[#66816d]">Project intake</p><h3 id="client-request-title" className="mt-1 text-xl font-semibold text-[#203a2d]">{editingId ? "Update your request" : "Request a new project"}</h3></div><button type="button" aria-label="Close request form" onClick={resetForm} className="grid size-9 place-items-center rounded-lg border border-[#d7dfd4] text-[#526458] hover:bg-white">×</button></div>
           <label className="block text-sm font-medium text-[#42574a]">Project title<input required maxLength={160} value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5 font-normal outline-none focus:border-[#66816d] focus:bg-white" /></label>
           <label className="block text-sm font-medium text-[#42574a]">Project type<select value={form.projectType} onChange={(event) => setForm({ ...form, projectType: event.target.value })} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5 outline-none focus:border-[#66816d] focus:bg-white">{projectTypes.map((type) => <option key={type}>{type}</option>)}</select></label>
           <label className="block text-sm font-medium text-[#42574a]">Description<textarea required maxLength={6000} rows={3} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5 font-normal leading-6 outline-none focus:border-[#66816d] focus:bg-white" /></label>
@@ -177,7 +163,8 @@ export default function ProjectRequests() {
           </fieldset>
           <button type="submit" disabled={saving} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#214b3a] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#18392c] disabled:cursor-not-allowed disabled:opacity-60">{saving && <Spinner label="Saving request" />}{saving ? "Saving…" : editingId ? "Save changes" : "Submit request"}</button>
         </form>
-      </div>
-    </section>
+        </div>
+      </div>}
+    </SectionRow>
   );
 }

@@ -239,7 +239,7 @@ export default function EmployeeProjectPage() {
               </div>
             </section>
 
-            <section className="mb-6 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:p-6">
+            <section id="delivery" className="mb-6 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:p-6">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">Delivery and handover</h2><p className="mt-1 text-sm text-slate-500">Current state: {project.deliveryStatus || "In Progress"}</p></div></div>
               {project.deliveryStatus === "Changes Requested" && project.deliveryFeedback && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><p className="font-semibold">Changes requested by Admin</p><p className="mt-1 whitespace-pre-wrap">{project.deliveryFeedback}</p></div>}
               {project.deliveryStatus === "Submitted to Admin" && project.deliveryNote && <p className="mb-4 rounded-xl bg-slate-50 p-3 text-sm leading-6 text-slate-700"><span className="font-semibold">Your delivery note: </span>{project.deliveryNote}</p>}
@@ -255,7 +255,7 @@ export default function EmployeeProjectPage() {
             <div className="grid items-start gap-6 lg:grid-cols-2">
               <div className="space-y-6">
                 <EmployeeTasks projectId={projectId} />
-                <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:p-6">
+                <section id="weekly-checkin" className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:p-6">
                   <div className="mb-4">
                     <h2 className="text-lg font-semibold">Weekly check-in</h2>
                     <p className="mt-1 text-sm text-slate-500">One submission per project each ISO week (Monday–Sunday).</p>
@@ -295,7 +295,7 @@ export default function EmployeeProjectPage() {
                   )}
                 </section>
 
-                <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:p-6">
+                <section id="project-risks" className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:p-6">
                   <div className="mb-4">
                     <h2 className="text-lg font-semibold">Project risks</h2>
                     <p className="mt-1 text-sm text-slate-500">Report and maintain delivery risks for this project.</p>

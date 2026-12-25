@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import ClientShell from "./ClientShell";
 import ProjectRequests from "./ProjectRequests";
-import { HealthBar, Skeleton } from "../../components/UiEffects";
+import { Skeleton } from "../../components/UiEffects";
+import { HealthBadge, ProgressBar, SectionRow, StepperPlain, Reveal } from "../../components/DashboardPrimitives";
 
 const statusStyles = {
   ON_TRACK: "bg-emerald-100 text-emerald-800",
@@ -30,70 +31,30 @@ function formatDate(value) {
 
 function DashboardSkeleton() {
   return (
-    <div aria-label="Loading client dashboard" className="space-y-8">
-      <div className="grid gap-4 sm:grid-cols-3">
-        {[1, 2, 3].map((item) => <Skeleton key={item} className="h-28 rounded-2xl ring-1 ring-[#e2e7dd]" />)}
-      </div>
-      <div data-reveal-stagger className="grid gap-5 lg:grid-cols-2">
-        {[1, 2].map((item) => <Skeleton key={item} className="h-64 rounded-2xl ring-1 ring-[#e2e7dd]" />)}
-      </div>
+    <div aria-label="Loading client dashboard" className="space-y-5">
+      <Skeleton className="h-40 rounded-2xl ring-1 ring-[#e2e7dd]" />
+      <Skeleton className="h-52 rounded-2xl ring-1 ring-[#e2e7dd]" />
+      {[1, 2].map((item) => <Skeleton key={item} className="h-72 rounded-2xl ring-1 ring-[#e2e7dd]" />)}
     </div>
   );
 }
 
 function ProjectCard({ project }) {
   const status = statusLabels[project.status] ? project.status : "AT_RISK";
+  const reviewDue = project.deliveryStatus === "Approved and Handed Over" && project.finalReview?.cycle !== project.deliveryCycle;
   return (
-    <Link data-reveal href={`/dashboard/client/projects/${project._id}`} className="group block rounded-2xl bg-white p-5 shadow-sm ring-1 ring-[#e2e7dd] transition hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#4a795e] sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-lg font-semibold text-[#20342b] transition group-hover:text-[#214b3a]">{project.name}</h2>
-          <p className="mt-1 line-clamp-2 text-sm leading-6 text-[#68756b]">{project.description || "No project description provided."}</p>
-        </div>
-        <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${statusStyles[status]}`}>
-          {statusLabels[status]}
-        </span>
+    <article className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-[#e2e7dd] transition duration-200 hover:-translate-y-0.5 hover:shadow-md sm:p-7">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0"><h3 className="text-xl font-semibold text-[#203a2d] sm:text-2xl">{project.name}</h3><p className="mt-2 max-w-3xl text-sm leading-6 text-[#68756b]">{project.description || "Your team is getting this project ready."}</p></div>
+        <HealthBadge score={project.healthScore} />
       </div>
-
-      <div className="mt-5 grid gap-4 sm:grid-cols-2">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-[#849087]">Project timeline</p>
-          <p className="mt-1 text-sm font-medium text-[#42574a]">{formatDate(project.startDate)} <span className="text-[#9ba49c]">to</span> {formatDate(project.endDate)}</p>
-        </div>
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-[#849087]">Latest feedback</p>
-          <p className="mt-1 text-sm font-medium text-[#42574a]">{project.lastFeedbackAt ? formatDate(project.lastFeedbackAt) : "No feedback yet"}</p>
-        </div>
+      <div className="mt-6 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"><ProgressBar value={project.progressPercent} label="Project progress" large /><p className="text-sm font-medium text-[#526458] sm:pb-1">Expected finish: {formatDate(project.endDate)}</p></div>
+      <StepperPlain phases={project.phases || []} progressPercent={project.progressPercent || 0} />
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#edf0e9] pt-4">
+        <span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${project.deliveryStatus === "Client Accepted" ? "bg-[#eaf2e8] text-[#315d3b]" : "bg-[#f3f5ef] text-[#526458]"}`}>{project.deliveryStatus === "Approved and Handed Over" ? "Delivered for your review" : project.deliveryStatus === "Client Accepted" ? "Accepted" : project.deliveryStatus === "Revision Requested by Client" ? "Revision requested" : "In progress"}</span>
+        <div className="flex flex-wrap gap-2"><Link href={`/dashboard/client/projects/${project._id}`} className="inline-flex min-h-10 items-center justify-center rounded-lg border border-[#cbd6c9] px-4 py-2 text-sm font-semibold text-[#365541] hover:bg-[#f7f7f2]">{project.feedbackSubmittedThisWeek ? "View project" : "Share weekly feedback"}</Link>{reviewDue && <Link href={`/dashboard/client/projects/${project._id}`} className="inline-flex min-h-10 items-center justify-center rounded-lg bg-[#214b3a] px-4 py-2 text-sm font-semibold text-white hover:bg-[#18392c]">Review your delivered project</Link>}</div>
       </div>
-
-      <div className="mt-5 rounded-xl bg-[#f7f8f4] p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="font-semibold text-[#42574a]">SDLC progress</span><span className="font-bold text-[#214b3a]">{project.progressPercent ?? 0}% · {project.deliveryStatus || "In Progress"}</span></div>
-        <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#e2e7dd]"><div className="h-full rounded-full bg-[#52735c]" style={{ width: `${project.progressPercent ?? 0}%` }} /></div>
-      </div>
-
-      <div className="mt-5 flex flex-wrap items-end justify-between gap-4 border-t border-[#edf0e9] pt-4">
-        <div className="min-w-32">
-          <p className="text-xs font-semibold uppercase tracking-wide text-[#849087]">Health score</p>
-          <p className="mt-1 text-2xl font-bold text-[#203a2d]">{project.healthScore ?? 0}<span className="ml-1 text-sm font-medium text-[#87938a]">/ 100</span></p>
-          <div className="mt-2"><HealthBar value={project.healthScore} /></div>
-        </div>
-        <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold ${project.feedbackSubmittedThisWeek ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
-          <span className={`size-2 rounded-full ${project.feedbackSubmittedThisWeek ? "bg-emerald-500" : "bg-amber-500"}`} />
-          This week: {project.feedbackSubmittedThisWeek ? "Feedback submitted" : "Feedback pending"}
-        </span>
-      </div>
-      <p className="mt-4 text-right text-sm font-semibold text-[#66816d] transition group-hover:text-[#214b3a]">{project.deliveryStatus === "Approved and Handed Over" && project.finalReview?.cycle !== project.deliveryCycle ? "Review delivered project" : "View project"} <span aria-hidden="true">→</span></p>
-    </Link>
-  );
-}
-
-function SummaryCard({ label, value, note, accent }) {
-  return (
-    <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-[#e2e7dd]">
-      <p className="text-sm font-medium text-[#68756b]">{label}</p>
-      <p className={`mt-3 text-3xl font-bold ${accent}`}>{value}</p>
-      <p className="mt-2 text-xs text-[#849087]">{note}</p>
-    </div>
+    </article>
   );
 }
 
@@ -131,23 +92,18 @@ export default function ClientDashboardPage() {
   }, [loadDashboard]);
 
   const projects = dashboard?.projects || [];
-  const stats = dashboard?.stats || {};
-
   return (
     <ClientShell name={dashboard?.user?.name}>
-      <main className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-10">
-        <section className="mb-8 flex flex-col gap-5 rounded-3xl bg-[#e8eee5] p-6 sm:flex-row sm:items-end sm:justify-between sm:p-8">
+      <main className="mx-auto max-w-6xl px-5 py-6 font-sans sm:px-8 sm:py-9">
+        <header className="mb-2 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#52735c]">Project Pulse · Client portal</p>
-            <h1 className="mt-2 text-3xl font-bold tracking-tight text-[#203a2d] sm:text-4xl">Your project overview</h1>
-            <p className="mt-2 text-sm leading-6 text-[#5b6b5e]">
-              {dashboard?.user ? `Welcome back, ${dashboard.user.name}. ` : ""}Stay informed and share feedback with your project team.
-            </p>
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#66816d]">Your client workspace</p>
+            <h1 className="mt-1 text-3xl font-semibold text-[#203a2d]">Hello{dashboard?.user?.name ? `, ${dashboard.user.name}` : ""}</h1>
           </div>
-          <button type="button" onClick={() => loadDashboard()} disabled={refreshing} className="rounded-full border border-[#cbd6c9] bg-white px-4 py-2.5 text-sm font-semibold text-[#365541] transition hover:bg-[#f7f7f2] disabled:cursor-wait disabled:opacity-60">
+          <button type="button" onClick={() => loadDashboard()} disabled={refreshing} className="rounded-lg border border-[#cbd6c9] bg-white px-4 py-2.5 text-sm font-semibold text-[#365541] hover:bg-[#f7f7f2] disabled:cursor-wait disabled:opacity-60">
             {refreshing ? "Refreshing…" : "Refresh"}
           </button>
-        </section>
+        </header>
 
         {error && (
           <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
@@ -158,31 +114,10 @@ export default function ClientDashboardPage() {
 
         {loading ? <DashboardSkeleton /> : dashboard ? (
           <>
-            <section data-reveal-stagger aria-label="Client overview" className="mb-9 grid gap-4 sm:grid-cols-3">
-              <SummaryCard label="Assigned projects" value={stats.totalProjects ?? 0} note="Projects assigned to your account" accent="text-[#203a2d]" />
-              <SummaryCard label="Feedback submitted" value={stats.submittedThisWeek ?? 0} note="For this ISO week" accent="text-emerald-700" />
-              <SummaryCard label="Feedback pending" value={stats.pendingFeedback ?? 0} note="Projects still awaiting this week’s feedback" accent="text-amber-700" />
-            </section>
-            <section>
-              <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
-                <div>
-                  <h2 className="text-xl font-semibold text-[#203a2d]">Your projects</h2>
-                  <p className="mt-1 text-sm text-[#718074]">Health, timeline, and weekly feedback status</p>
-                </div>
-                <span className="text-sm text-[#718074]">{projects.length} {projects.length === 1 ? "project" : "projects"}</span>
-              </div>
-              {projects.length === 0 ? (
-                <div data-reveal className="rounded-2xl border border-dashed border-[#cbd6c9] bg-white px-6 py-14 text-center">
-                  <p className="text-lg font-semibold text-[#203a2d]">No projects assigned to you yet</p>
-                  <p className="mt-2 text-sm text-[#718074]">Projects assigned to your account will appear here.</p>
-                </div>
-              ) : (
-                <div className="grid gap-5 lg:grid-cols-2">
-                  {projects.map((project) => <ProjectCard key={project._id} project={project} />)}
-                </div>
-              )}
-            </section>
             <ProjectRequests />
+            <SectionRow eyebrow="Your work" title="My Projects" description="Follow progress, see what is next, and share feedback when you are ready." action={<span className="text-sm font-medium text-[#718074]">{projects.length} {projects.length === 1 ? "project" : "projects"}</span>}>
+              {projects.length === 0 ? <div className="rounded-2xl border border-dashed border-[#cbd6c9] bg-white px-6 py-10 text-center"><p className="text-lg font-semibold text-[#203a2d]">Your projects will appear here</p><p className="mt-2 text-sm text-[#718074]">Start by sending the team a project request above.</p></div> : <div className="space-y-5">{projects.map((project, index) => <Reveal key={project._id} index={index}><ProjectCard project={project} /></Reveal>)}</div>}
+            </SectionRow>
           </>
         ) : null}
       </main>

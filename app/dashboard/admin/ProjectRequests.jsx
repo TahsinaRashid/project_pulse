@@ -124,7 +124,7 @@ export function ProjectRequests({ employees }) {
       </div>
       {error && <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"><span>{error}</span><button type="button" onClick={() => loadRequests(true)} className="font-semibold underline">Retry</button></div>}
       <Toast key={notice} message={notice} onDismiss={() => setNotice("")} />
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(22rem,0.9fr)]">
+      <div className="space-y-5">
         <div>
           {loading ? <div className="space-y-2"><Skeleton className="h-12 rounded-lg" /><Skeleton className="h-20 rounded-lg" /><Skeleton className="h-20 rounded-lg" /></div> : requests.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 px-5 py-10 text-center"><p className="font-semibold text-slate-700">No matching requests</p><p className="mt-1 text-sm text-slate-500">New client submissions will appear here.</p></div>
@@ -213,7 +213,7 @@ export function ProjectTaskManager({ project, employees }) {
   return (
     <div className="mt-4 border-t border-slate-100 pt-4">
       <button type="button" aria-expanded={expanded} onClick={() => { const nextExpanded = !expanded; setExpanded(nextExpanded); if (nextExpanded) loadTasks(); }} className="text-sm font-semibold text-emerald-800 hover:text-emerald-950">{expanded ? "Hide tasks and requirements" : "Manage tasks and client requirements"}</button>
-      {expanded && <div className="mt-4 grid items-start gap-5 lg:grid-cols-2">
+      {expanded && <div className="mt-4 space-y-5">
         <div className="space-y-4">
           <div><h4 className="text-sm font-semibold text-slate-800">Client requirements</h4>{data?.requirements?.length ? <div className="mt-2 space-y-2">{data.requirements.map((requirement, index) => <div key={`${requirement.title}-${index}`} className="rounded-lg bg-slate-50 p-3"><div className="flex justify-between gap-2 text-sm font-medium text-slate-800"><span>{requirement.title}</span><span className="text-xs text-slate-500">{requirement.priority}</span></div><p className="mt-1 text-sm leading-5 text-slate-600">{requirement.details}</p></div>)}</div> : <p className="mt-2 text-sm text-slate-500">No linked client request requirements.</p>}</div>
           <div><h4 className="text-sm font-semibold text-slate-800">Project tasks</h4>{loading ? <Skeleton className="mt-2 h-24 rounded-lg" /> : data?.tasks?.length ? <div className="mt-2 space-y-2">{data.tasks.map((task) => <article key={task._id} className="rounded-lg border border-slate-200 p-3"><div className="flex flex-wrap items-start justify-between gap-2"><h5 className="text-sm font-semibold text-slate-800">{task.title}</h5><span className="rounded-full bg-slate-100 px-2 py-1 text-xs text-slate-600">{task.status}</span></div><p className="mt-1 text-xs text-slate-500">{task.sdlcPhase} · {task.priority} · Due {formatDate(task.dueDate)}</p>{task.sourceRequirementTitle && <p className="mt-1 text-xs font-medium text-emerald-700">Requirement: {task.sourceRequirementTitle}</p>}<p className="mt-2 text-sm leading-5 text-slate-600">{task.description}</p><p className="mt-2 text-xs text-slate-500">Assigned: {task.assignees?.map((employee) => employee.name).join(", ") || "—"}</p></article>)}</div> : !loading && <p className="mt-2 text-sm text-slate-500">No tasks created yet.</p>}</div>

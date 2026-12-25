@@ -4,21 +4,8 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import ClientShell from "../../ClientShell";
-import { HealthBar, Skeleton, Spinner, Toast } from "../../../../components/UiEffects";
-import SdlcProgress from "../../../../components/SdlcProgress";
-
-const statusStyles = {
-  ON_TRACK: "bg-emerald-100 text-emerald-800",
-  AT_RISK: "bg-amber-100 text-amber-800",
-  CRITICAL: "bg-rose-100 text-rose-800",
-  COMPLETED: "bg-sky-100 text-sky-800",
-};
-const statusLabels = {
-  ON_TRACK: "On Track",
-  AT_RISK: "At Risk",
-  CRITICAL: "Critical",
-  COMPLETED: "Completed",
-};
+import { Skeleton, Spinner, Toast } from "../../../../components/UiEffects";
+import { HealthBadge, ProgressBar, StepperPlain } from "../../../../components/DashboardPrimitives";
 
 function formatDate(value) {
   if (!value) return "Not set";
@@ -40,10 +27,8 @@ function ProjectSkeleton() {
   return (
     <div aria-label="Loading project" className="space-y-6">
       <Skeleton className="h-48 rounded-3xl ring-1 ring-[#e2e7dd]" />
-      <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
-        <Skeleton className="h-136 rounded-2xl ring-1 ring-[#e2e7dd]" />
-        <Skeleton className="h-136 rounded-2xl ring-1 ring-[#e2e7dd]" />
-      </div>
+      <Skeleton className="h-72 rounded-2xl ring-1 ring-[#e2e7dd]" />
+      <Skeleton className="h-72 rounded-2xl ring-1 ring-[#e2e7dd]" />
     </div>
   );
 }
@@ -52,14 +37,16 @@ function RatingControl({ label, value, onChange }) {
   return (
     <fieldset>
       <legend className="text-sm font-semibold text-[#42574a]">{label} <span className="text-rose-600">*</span></legend>
-      <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label={label}>
+      <div className="mt-2 flex flex-wrap gap-1" role="radiogroup" aria-label={label}>
         {[1, 2, 3, 4, 5].map((rating) => (
-          <label key={rating} className={`grid size-10 cursor-pointer place-items-center rounded-xl border text-sm font-semibold transition ${Number(value) === rating ? "border-[#214b3a] bg-[#214b3a] text-white" : "border-[#d7dfd4] bg-white text-[#526458] hover:border-[#93aa95]"}`}>
-            <input className="sr-only" type="radio" name={label} value={rating} checked={Number(value) === rating} onChange={() => onChange(String(rating))} required />
-            {rating}
+          <label key={rating} className="relative grid size-11 cursor-pointer place-items-center rounded-lg hover:bg-[#f3f5ef]">
+            <input className="peer sr-only" type="radio" name={label} value={rating} checked={Number(value) === rating} onChange={() => onChange(String(rating))} required />
+            <span aria-hidden="true" className={`text-2xl leading-none transition ${Number(value) >= rating ? "text-[#d88a55]" : "text-[#cbd3c9]"}`}>★</span>
+            <span className="sr-only">{rating} out of 5</span>
+            <span className="absolute inset-0 rounded-lg ring-0 peer-focus-visible:ring-2 peer-focus-visible:ring-[#527b5a]" />
           </label>
         ))}
-        <span className="self-center text-xs text-[#87938a]">1 = low · 5 = high</span>
+        <span className="self-center pl-2 text-xs text-[#87938a]">Choose 1 to 5 stars</span>
       </div>
     </fieldset>
   );
@@ -186,12 +173,10 @@ export default function ClientProjectPage() {
   }
 
   const project = data?.project;
-  const timeline = data?.timeline || [];
-  const status = statusLabels[project?.status] ? project.status : "AT_RISK";
 
   return (
     <ClientShell>
-      <main className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-10">
+      <main className="mx-auto max-w-6xl px-5 py-7 font-sans sm:px-8 sm:py-9">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <Link href="/dashboard/client" className="text-sm font-semibold text-[#52735c] hover:text-[#214b3a]">← Back to your projects</Link>
           <button type="button" onClick={() => loadProject()} disabled={refreshing} className="rounded-full border border-[#cbd6c9] bg-white px-4 py-2 text-sm font-semibold text-[#365541] transition hover:bg-[#f7f7f2] disabled:cursor-wait disabled:opacity-60">
@@ -216,15 +201,12 @@ export default function ClientProjectPage() {
                   <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#66816d]">Client project workspace</p>
                   <div className="mt-2 flex flex-wrap items-center gap-3">
                     <h1 className="text-2xl font-bold tracking-tight text-[#203a2d] sm:text-3xl">{project.name}</h1>
-                    <span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusStyles[status]}`}>{statusLabels[status]}</span>
-                    <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">{project.deliveryStatus || "In Progress"}</span>
+                    <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">{project.deliveryStatus === "Approved and Handed Over" ? "Delivered for your review" : project.deliveryStatus === "Client Accepted" ? "Accepted" : project.deliveryStatus === "Revision Requested by Client" ? "Revision requested" : "In progress"}</span>
                   </div>
                   <p className="mt-3 text-sm leading-6 text-[#68756b]">{project.description || "No project description provided."}</p>
                 </div>
                 <div className="min-w-36 rounded-2xl bg-[#f3f5ef] px-5 py-4 text-center">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-[#718074]">Health score</p>
-                  <p className="mt-1 text-3xl font-bold text-[#203a2d]">{project.healthScore ?? 0}<span className="ml-1 text-sm font-medium text-[#87938a]">/100</span></p>
-                  <div className="mt-2"><HealthBar value={project.healthScore} /></div>
+                  <HealthBadge score={project.healthScore} />
                 </div>
               </div>
               <div className="mt-6 grid gap-4 border-t border-[#edf0e9] pt-5 sm:grid-cols-2">
@@ -234,7 +216,7 @@ export default function ClientProjectPage() {
             </section>
 
             <div className="mb-6 space-y-5">
-              <SdlcProgress phases={project.phases || []} progressPercent={project.progressPercent || 0} />
+              <section className="rounded-2xl border border-[#e2e7dd] bg-white p-5 shadow-sm sm:p-6"><ProgressBar value={project.progressPercent} label="Project progress" large /><StepperPlain phases={project.phases || []} progressPercent={project.progressPercent || 0} /></section>
               {project.deliveryStatus === "Approved and Handed Over" && (
                 <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 sm:p-6">
                   <h2 className="text-lg font-semibold text-emerald-950">Project delivered</h2>
@@ -247,9 +229,7 @@ export default function ClientProjectPage() {
                   ) : (
                     <form onSubmit={submitFinalReview} className="mt-5 space-y-4 rounded-xl border border-emerald-200 bg-white p-4 sm:p-5">
                       <h3 className="font-semibold text-[#203a2d]">Final review</h3>
-                      <div className="grid gap-3 sm:grid-cols-3">
-                        {[["overallRating", "Overall rating"], ["qualityRating", "Quality"], ["communicationRating", "Communication"]].map(([key, label]) => <label key={key} className="text-sm font-semibold text-[#42574a]">{label}<select required value={finalReview[key]} onChange={(event) => setFinalReview((current) => ({ ...current, [key]: event.target.value }))} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5">{[1, 2, 3, 4, 5].map((rating) => <option key={rating} value={rating}>{rating} / 5</option>)}</select></label>)}
-                      </div>
+                      <div className="space-y-3"><RatingControl label="Overall rating" value={finalReview.overallRating} onChange={(value) => setFinalReview((current) => ({ ...current, overallRating: value }))} /><RatingControl label="Quality" value={finalReview.qualityRating} onChange={(value) => setFinalReview((current) => ({ ...current, qualityRating: value }))} /><RatingControl label="Communication" value={finalReview.communicationRating} onChange={(value) => setFinalReview((current) => ({ ...current, communicationRating: value }))} /></div>
                       <label className="block text-sm font-semibold text-[#42574a]">Written feedback<textarea required minLength={10} maxLength={4000} rows={4} value={finalReview.feedback} onChange={(event) => setFinalReview((current) => ({ ...current, feedback: event.target.value }))} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5 font-normal leading-6" placeholder="Share your final assessment (10–4000 characters)" /></label>
                       <label className="block text-sm font-semibold text-[#42574a]">Decision<select value={finalReview.decision} onChange={(event) => setFinalReview((current) => ({ ...current, decision: event.target.value }))} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5"><option>Accept the project</option><option>Request revision</option></select></label>
                       {finalReview.decision === "Request revision" && <label className="block text-sm font-semibold text-[#42574a]">Revision reason<textarea required minLength={5} maxLength={2000} rows={3} value={finalReview.revisionReason} onChange={(event) => setFinalReview((current) => ({ ...current, revisionReason: event.target.value }))} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5 font-normal" /></label>}
@@ -268,11 +248,11 @@ export default function ClientProjectPage() {
               )}
             </div>
 
-            <div className="grid items-start gap-6 lg:grid-cols-[0.9fr_1.1fr]">
+            <div className="space-y-5">
               <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-[#e2e7dd] sm:p-6">
                 <div className="mb-5">
                   <h2 className="text-lg font-semibold text-[#203a2d]">Weekly feedback</h2>
-                  <p className="mt-1 text-sm leading-6 text-[#718074]">One response per project for each ISO week (Monday–Sunday).</p>
+                  <p className="mt-1 text-sm leading-6 text-[#718074]">Share one update for this project each week.</p>
                 </div>
                 {data.weekFeedback ? <SubmittedFeedback feedback={data.weekFeedback} /> : (
                   <form onSubmit={submitFeedback} className="space-y-5">
@@ -300,31 +280,6 @@ export default function ClientProjectPage() {
                 )}
               </section>
 
-              <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-[#e2e7dd] sm:p-6">
-                <div className="mb-5">
-                  <h2 className="text-lg font-semibold text-[#203a2d]">Project activity</h2>
-                  <p className="mt-1 text-sm text-[#718074]">Recent check-ins, feedback, risks, and status changes</p>
-                </div>
-                {timeline.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-[#d7dfd4] px-4 py-10 text-center text-sm text-[#718074]">Activity will appear here as your project progresses.</div>
-                ) : (
-                  <ol className="timeline-list space-y-0">
-                    {timeline.map((item, index) => (
-                      <li key={item.id} style={{ "--item-index": index }} className="relative flex gap-4 pb-6 last:pb-0">
-                        {index < timeline.length - 1 && <span aria-hidden="true" className="absolute left-1.75 top-4 h-full w-px bg-[#e2e7dd]" />}
-                        <span aria-hidden="true" className={`relative mt-1.5 size-4 shrink-0 rounded-full border-[3px] border-white ring-1 ${item.type === "FEEDBACK_SUBMITTED" ? "bg-[#f3a879] ring-[#f3a879]" : item.type.includes("RISK") ? "bg-amber-500 ring-amber-500" : item.type === "PROJECT_STATUS_CHANGED" ? "bg-[#52735c] ring-[#52735c]" : "bg-[#8ba78d] ring-[#8ba78d]"}`} />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                            <p className="text-sm font-semibold text-[#354a3c]">{item.actorName} <span className="font-normal text-[#849087]">· {String(item.actorRole || "TEAM").replaceAll("_", " ")}</span></p>
-                            <time className="text-xs text-[#849087]">{formatDateTime(item.date)}</time>
-                          </div>
-                          <p className="mt-1 text-sm leading-6 text-[#68756b]">{item.description}</p>
-                        </div>
-                      </li>
-                    ))}
-                  </ol>
-                )}
-              </section>
             </div>
           </>
         ) : null}
