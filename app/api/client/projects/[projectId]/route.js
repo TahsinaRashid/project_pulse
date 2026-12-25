@@ -8,6 +8,8 @@ const User = require('../../../../../models/User');
 const { getIsoWeekStart } = require('../../../../../lib/employee');
 const { getAssignedClientProject } = require('../../../../../lib/client');
 const { computeHealth } = require('../../../../../lib/healthScore');
+const { ensureProjectPhases } = require('../../../../../lib/projectSdlc');
+const ProjectFinalReview = require('../../../../../models/ProjectFinalReview');
 
 export async function GET(req, { params }) {
   try {
@@ -20,6 +22,7 @@ export async function GET(req, { params }) {
     const access = await getAssignedClientProject(projectId, user._id);
     if (!access.project) return jsonResponse({ message: access.message }, access.status);
     const project = access.project;
+    const sdlc = await ensureProjectPhases(project._id);
     const weekStartDate = getIsoWeekStart();
 
     const [checkins, feedbacks, risks, activities] = await Promise.all([
@@ -109,11 +112,51 @@ export async function GET(req, { params }) {
             description: statusChanged ? `Risk status updated: ${title}.` : `Risk details updated: ${title}.`,
           }];
         }
+        if (['PROJECT_REQUEST_SUBMITTED', 'PROJECT_REQUEST_STATUS_CHANGED', 'PROJECT_REQUEST_ACCEPTED'].includes(activity.type)) {
+          const description = activity.type === 'PROJECT_REQUEST_SUBMITTED'
+            ? 'A project request was submitted.'
+            : activity.type === 'PROJECT_REQUEST_ACCEPTED'
+              ? `Your request was accepted and converted into ${project.name}.`
+              : `Your project request status was updated: ${activity.description?.match(/to (.+)\.$/)?.[1] || 'updated'}.`;
+          return [{
+            id: `activity-${activity._id}`,
+            type: activity.type,
+            date,
+            actorName: actor?.name || 'Project team',
+            actorRole: actor?.role || 'TEAM',
+            description,
+          }];
+        }
+        if (['PROJECT_TASK_CREATED', 'PROJECT_TASK_STATUS_CHANGED', 'PROJECT_TASK_PROGRESS_UPDATED'].includes(activity.type)) {
+          return [{
+            id: `activity-${activity._id}`,
+            type: activity.type,
+            date,
+            actorName: actor?.name || 'Project team',
+            actorRole: actor?.role || 'TEAM',
+            description: 'The project team updated project work.',
+          }];
+        }
+        if (['DELIVERY_SUBMITTED_TO_ADMIN', 'DELIVERY_CHANGES_REQUESTED', 'PROJECT_HANDED_OVER_TO_CLIENT', 'CLIENT_FINAL_REVIEW_SUBMITTED', 'PROJECT_COMPLETED', 'PROJECT_REOPENED_FOR_REVISION'].includes(activity.type)) {
+          const descriptions = {
+            DELIVERY_SUBMITTED_TO_ADMIN: 'The team submitted the project for delivery review.',
+            DELIVERY_CHANGES_REQUESTED: 'The team is addressing requested delivery changes.',
+            PROJECT_HANDED_OVER_TO_CLIENT: 'The project was handed over to you.',
+            CLIENT_FINAL_REVIEW_SUBMITTED: 'A final review was submitted.',
+            PROJECT_COMPLETED: 'The project was accepted and completed.',
+            PROJECT_REOPENED_FOR_REVISION: 'The project is being updated following a revision request.',
+          };
+          return [{ id: `activity-${activity._id}`, type: activity.type, date, actorName: actor?.name || 'Project team', actorRole: actor?.role || 'TEAM', description: descriptions[activity.type] }];
+        }
+        if (activity.type === 'SDLC_PHASE_UPDATED') {
+          return [{ id: `activity-${activity._id}`, type: activity.type, date, actorName: actor?.name || 'Project team', actorRole: actor?.role || 'TEAM', description: activity.description || 'SDLC progress updated.' }];
+        }
         return [];
       }),
     ].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
 
-    const health = computeHealth({ project, checkins, feedbacks, risks });
+    const finalReview = await ProjectFinalReview.findOne({ projectId: project._id }).sort({ cycle: -1 }).lean();
+    const health = computeHealth({ project: { ...project, progressPercent: sdlc.progressPercent }, checkins, feedbacks, risks, finalReviews: finalReview ? [finalReview] : [] });
     const weekFeedback = feedbacks.find(
       (feedback) => new Date(feedback.weekStartDate).getTime() === weekStartDate.getTime()
     ) || null;
@@ -127,6 +170,12 @@ export async function GET(req, { params }) {
         endDate: project.endDate || null,
         status: project.status || health.status,
         healthScore: Number.isFinite(project.healthScore) ? project.healthScore : health.score,
+        phases: sdlc.phases.map(({ name, order, status, progressPercent, notes, updatedAt }) => ({ name, order, status, progressPercent, notes, updatedAt })),
+        progressPercent: sdlc.progressPercent,
+        deliveryStatus: project.deliveryStatus || 'In Progress',
+        deliveryCycle: Number(project.deliveryCycle || 1),
+        handoverMessage: project.handoverMessage || '',
+        finalReview,
       },
       weekStartDate: weekStartDate.toISOString(),
       weekFeedback,

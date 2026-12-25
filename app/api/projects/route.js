@@ -3,6 +3,7 @@ const Project = require('../../../models/Project');
 const Activity = require('../../../models/Activity');
 const { requireUser, jsonResponse } = require('../../../lib/auth');
 const { z } = require('zod');
+const { ensureProjectPhases } = require('../../../lib/projectSdlc');
 
 export async function GET(req) {
   try {
@@ -36,7 +37,15 @@ export async function POST(req) {
     const parsed = projectSchema.safeParse(json);
     if (!parsed.success) return jsonResponse({ message: 'Invalid input' }, 400);
     await connect();
-    const proj = await Project.create(parsed.data);
+    const proj = await Project.create({
+      ...parsed.data,
+      deliveryStatus: 'In Progress',
+      deliveryCycle: 1,
+      deliveryNote: '',
+      deliveryFeedback: '',
+      handoverMessage: '',
+    });
+    await ensureProjectPhases(proj._id, user._id);
     await Activity.create({ projectId: proj._id, actorId: user._id, type: 'PROJECT_CREATED', description: 'Project created' });
     return jsonResponse({ project: proj }, 201);
   } catch (err) {

@@ -7,9 +7,11 @@ const EmployeeCheckIn = require('../../../../models/EmployeeCheckIn');
 const ClientFeedback = require('../../../../models/ClientFeedback');
 const User = require('../../../../models/User');
 const { computeHealth } = require('../../../../lib/healthScore');
+const ProjectFinalReview = require('../../../../models/ProjectFinalReview');
+const { ensureProjectPhases } = require('../../../../lib/projectSdlc');
 
-function formatProjectSummary(project, client, employees, checkins, feedbacks, risks) {
-  const health = computeHealth({ project, checkins, feedbacks, risks });
+function formatProjectSummary(project, client, employees, checkins, feedbacks, risks, phases, finalReviews) {
+  const health = computeHealth({ project, checkins, feedbacks, risks, finalReviews });
   const latestCheckin = [...checkins].sort((a, b) => new Date(b.createdAt || b.weekStartDate || Date.now()) - new Date(a.createdAt || a.weekStartDate || Date.now()))[0] || null;
   const latestFeedback = [...feedbacks].sort((a, b) => new Date(b.createdAt || b.weekStartDate || Date.now()) - new Date(a.createdAt || a.weekStartDate || Date.now()))[0] || null;
   const openRisks = risks.filter((risk) => risk.status === 'OPEN');
@@ -19,9 +21,15 @@ function formatProjectSummary(project, client, employees, checkins, feedbacks, r
 
   return {
     ...project,
+    phases,
+    progressPercent: project.progressPercent ?? 0,
+    deliveryStatus: project.deliveryStatus || 'In Progress',
+    deliveryFeedback: project.deliveryFeedback || '',
+    handoverMessage: project.handoverMessage || '',
+    finalReview: [...finalReviews].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0] || null,
     client,
     employees,
-    healthScore: project.healthScore ?? health.score,
+    healthScore: health.score,
     computedStatus: project.status === 'COMPLETED' ? 'COMPLETED' : health.status,
     openRiskCount: openRisks.length,
     highRiskCount,
@@ -40,19 +48,24 @@ export async function GET(req) {
     await connect();
 
     const projects = await Project.find().sort({ updatedAt: -1 }).lean();
+    const phaseResults = await Promise.all(projects.map((project) => ensureProjectPhases(project._id)));
+    const phasesByProject = new Map(phaseResults.map((result, index) => [projects[index]._id.toString(), result.phases]));
+    const progressByProject = new Map(phaseResults.map((result, index) => [projects[index]._id.toString(), result.progressPercent]));
     const projectIds = projects.map((project) => project._id);
-    const [allRisks, allCheckins, allFeedback, allActivities, users] = await Promise.all([
+    const [allRisks, allCheckins, allFeedback, allActivities, users, allFinalReviews] = await Promise.all([
       Risk.find({ projectId: { $in: projectIds } }).lean(),
       EmployeeCheckIn.find({ projectId: { $in: projectIds } }).lean(),
       ClientFeedback.find({ projectId: { $in: projectIds } }).lean(),
       Activity.find({ projectId: { $in: projectIds } }).sort({ createdAt: -1 }).limit(12).lean(),
       User.find({}).select('_id name email role').lean(),
+      ProjectFinalReview.find({ projectId: { $in: projectIds } }).sort({ createdAt: -1 }).lean(),
     ]);
 
     const userMap = Object.fromEntries(users.map((entry) => [entry._id.toString(), entry]));
     const projectChecks = Object.fromEntries(projectIds.map((projectId) => [projectId.toString(), []]));
     const projectFeedback = Object.fromEntries(projectIds.map((projectId) => [projectId.toString(), []]));
     const projectRisks = Object.fromEntries(projectIds.map((projectId) => [projectId.toString(), []]));
+    const projectReviews = Object.fromEntries(projectIds.map((projectId) => [projectId.toString(), []]));
 
     allCheckins.forEach((checkin) => {
       if (projectChecks[checkin.projectId.toString()]) projectChecks[checkin.projectId.toString()].push(checkin);
@@ -63,6 +76,9 @@ export async function GET(req) {
     allRisks.forEach((risk) => {
       if (projectRisks[risk.projectId.toString()]) projectRisks[risk.projectId.toString()].push(risk);
     });
+    allFinalReviews.forEach((review) => {
+      if (projectReviews[review.projectId.toString()]) projectReviews[review.projectId.toString()].push(review);
+    });
 
     const enrProjectList = projects.map((project) => {
       const client = project.clientId ? userMap[project.clientId.toString()] || null : null;
@@ -72,7 +88,9 @@ export async function GET(req) {
       const projectCheckins = projectChecks[project._id.toString()] || [];
       const projectFeedbacks = projectFeedback[project._id.toString()] || [];
       const projectRiskList = projectRisks[project._id.toString()] || [];
-      return formatProjectSummary(project, client, employees, projectCheckins, projectFeedbacks, projectRiskList);
+      const finalReviews = projectReviews[project._id.toString()] || [];
+      const progressPercent = progressByProject.get(project._id.toString()) ?? 0;
+      return formatProjectSummary({ ...project, progressPercent }, client, employees, projectCheckins, projectFeedbacks, projectRiskList, phasesByProject.get(project._id.toString()) || [], finalReviews);
     });
 
     const totalProjects = enrProjectList.length;
@@ -103,6 +121,7 @@ export async function GET(req) {
         missingCheckins,
       },
       projects: enrProjectList,
+      pendingReviewProjects: enrProjectList.filter((project) => project.deliveryStatus === 'Submitted to Admin'),
       highRiskProjects,
       recentFeedback,
       recentCheckins,

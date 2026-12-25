@@ -5,9 +5,12 @@ const EmployeeCheckIn = require('../../../../../models/EmployeeCheckIn');
 const ClientFeedback = require('../../../../../models/ClientFeedback');
 const Risk = require('../../../../../models/Risk');
 const Activity = require('../../../../../models/Activity');
+const ProjectTask = require('../../../../../models/ProjectTask');
 const User = require('../../../../../models/User');
 const { getIsoWeekStart, getAssignedProject } = require('../../../../../lib/employee');
 const { computeHealth } = require('../../../../../lib/healthScore');
+const { ensureProjectPhases } = require('../../../../../lib/projectSdlc');
+const ProjectFinalReview = require('../../../../../models/ProjectFinalReview');
 
 export async function GET(req, { params }) {
   try {
@@ -20,15 +23,22 @@ export async function GET(req, { params }) {
     const access = await getAssignedProject(projectId, user._id);
     if (!access.project) return jsonResponse({ message: access.message }, access.status);
     const project = access.project;
+    const sdlc = await ensureProjectPhases(project._id);
     const weekStartDate = getIsoWeekStart();
 
-    const [checkins, ownCheckin, feedbacks, risks, activities] = await Promise.all([
+    const [checkins, ownCheckin, feedbacks, risks, activities, assignedTasks] = await Promise.all([
       EmployeeCheckIn.find({ projectId }).sort({ createdAt: -1, _id: -1 }).lean(),
       EmployeeCheckIn.findOne({ projectId, employeeId: user._id, weekStartDate }).lean(),
       ClientFeedback.find({ projectId }).sort({ createdAt: -1 }).lean(),
       Risk.find({ projectId }).sort({ createdAt: -1 }).lean(),
       Activity.find({ projectId }).sort({ createdAt: -1 }).limit(200).lean(),
+      ProjectTask.find({ project: project._id, assignedTo: user._id }).select('_id').lean(),
     ]);
+    const [allProjectTasks, finalReviews] = await Promise.all([
+      ProjectTask.find({ project: project._id }).select('status').lean(),
+      ProjectFinalReview.find({ projectId: project._id }).lean(),
+    ]);
+    const assignedTaskIds = new Set(assignedTasks.map((task) => task._id.toString()));
 
     const actorIds = new Set();
     [...checkins, ...feedbacks, ...activities].forEach((item) => {
@@ -43,7 +53,7 @@ export async function GET(req, { params }) {
       ? await User.find({ _id: { $in: [...actorIds] } }).select('_id name role').lean()
       : [];
     const actorById = new Map(actors.map((actor) => [actor._id.toString(), actor]));
-    const health = computeHealth({ project, checkins, feedbacks, risks });
+    const health = computeHealth({ project: { ...project, progressPercent: sdlc.progressPercent }, checkins, feedbacks, risks, finalReviews });
     const timeline = [
       ...checkins.map((checkin) => {
         const actor = actorById.get(checkin.employeeId.toString());
@@ -78,7 +88,11 @@ export async function GET(req, { params }) {
           description: `Risk created: ${risk.title} (${risk.severity}).`,
         };
       }),
-      ...activities.filter((activity) => !['CHECKIN_SUBMITTED', 'FEEDBACK_SUBMITTED', 'RISK_CREATED'].includes(activity.type)).map((activity) => {
+      ...activities.filter((activity) => {
+        if (['CHECKIN_SUBMITTED', 'FEEDBACK_SUBMITTED', 'RISK_CREATED', 'PROJECT_REQUEST_SUBMITTED', 'PROJECT_REQUEST_STATUS_CHANGED', 'PROJECT_REQUEST_ACCEPTED'].includes(activity.type)) return false;
+        if (['PROJECT_TASK_CREATED', 'PROJECT_TASK_STATUS_CHANGED', 'PROJECT_TASK_PROGRESS_UPDATED'].includes(activity.type)) return assignedTaskIds.has(activity.taskId?.toString());
+        return true;
+      }).map((activity) => {
         const actor = actorById.get(activity.actorId?.toString());
         return {
           id: `activity-${activity._id}`,
@@ -94,9 +108,15 @@ export async function GET(req, { params }) {
     return jsonResponse({
       project: {
         ...project,
-        healthScore: Number.isFinite(project.healthScore) ? project.healthScore : health.score,
+        healthScore: health.score,
         status: project.status || health.status,
         completionPercentage: checkins[0]?.completionPercentage ?? 0,
+        progressPercent: sdlc.progressPercent,
+        phases: sdlc.phases,
+        deliveryStatus: project.deliveryStatus || 'In Progress',
+        deliveryNote: project.deliveryNote || '',
+        deliveryFeedback: project.deliveryFeedback || '',
+        canSubmitDelivery: sdlc.progressPercent >= 100 || (allProjectTasks.length > 0 && allProjectTasks.every((task) => task.status === 'Done')),
       },
       checkin: ownCheckin,
       risks,

@@ -62,12 +62,18 @@ function ProjectCard({ project }) {
         </div>
       </div>
 
+      <div className="mt-4 rounded-xl bg-slate-50 p-3">
+        <div className="flex items-center justify-between gap-2 text-sm"><span className="font-semibold text-slate-700">SDLC progress</span><span className="font-bold text-emerald-800">{project.progressPercent ?? 0}%</span></div>
+        <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-emerald-600" style={{ width: `${project.progressPercent ?? 0}%` }} /></div>
+      </div>
+      {project.deliveryStatus === "Changes Requested" && <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">Admin requested changes. Open the project for review notes.</p>}
+
       <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
         <span className={`inline-flex items-center gap-2 text-sm font-medium ${project.checkInDone ? "text-emerald-700" : "text-amber-700"}`}>
           <span className={`h-2 w-2 rounded-full ${project.checkInDone ? "bg-emerald-500" : "bg-amber-500"}`} />
           This week: {project.checkInDone ? "Check-in done" : "Check-in pending"}
         </span>
-        <span className="text-sm font-semibold text-slate-500 group-hover:text-emerald-700">View project <span aria-hidden="true">→</span></span>
+        <span className="text-sm font-semibold text-slate-500 group-hover:text-emerald-700">{project.deliveryStatus === "Changes Requested" ? "Review requested changes" : "View project"} <span aria-hidden="true">→</span></span>
       </div>
     </Link>
   );

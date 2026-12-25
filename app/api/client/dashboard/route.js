@@ -6,6 +6,8 @@ const EmployeeCheckIn = require('../../../../models/EmployeeCheckIn');
 const Risk = require('../../../../models/Risk');
 const { getIsoWeekStart } = require('../../../../lib/employee');
 const { computeHealth } = require('../../../../lib/healthScore');
+const { ensureProjectPhases } = require('../../../../lib/projectSdlc');
+const ProjectFinalReview = require('../../../../models/ProjectFinalReview');
 
 export async function GET(req) {
   try {
@@ -14,15 +16,18 @@ export async function GET(req) {
     await connect();
 
     const projects = await Project.find({ clientId: user._id }).sort({ updatedAt: -1 }).lean();
+    const phaseResults = await Promise.all(projects.map((project) => ensureProjectPhases(project._id)));
+    const phasesByProject = new Map(phaseResults.map((result, index) => [projects[index]._id.toString(), result]));
     const projectIds = projects.map((project) => project._id);
     const weekStartDate = getIsoWeekStart();
-    const [feedbacks, checkins, risks] = projectIds.length
+    const [feedbacks, checkins, risks, finalReviews] = projectIds.length
       ? await Promise.all([
           ClientFeedback.find({ projectId: { $in: projectIds }, clientId: user._id }).sort({ createdAt: -1, _id: -1 }).lean(),
           EmployeeCheckIn.find({ projectId: { $in: projectIds } }).sort({ createdAt: -1, _id: -1 }).lean(),
           Risk.find({ projectId: { $in: projectIds } }).lean(),
+          ProjectFinalReview.find({ projectId: { $in: projectIds } }).lean(),
         ])
-      : [[], [], []];
+      : [[], [], [], []];
 
     const currentWeekFeedback = new Set(
       feedbacks
@@ -38,11 +43,14 @@ export async function GET(req) {
     const assignedProjects = projects.map((project) => {
       const projectId = project._id.toString();
       const projectCheckins = checkins.filter((checkin) => checkin.projectId.toString() === projectId);
+      const sdlc = phasesByProject.get(projectId) || { phases: [], progressPercent: 0 };
+      const projectReviews = finalReviews.filter((review) => review.projectId.toString() === projectId);
       const health = computeHealth({
-        project,
+        project: { ...project, progressPercent: sdlc.progressPercent },
         checkins: projectCheckins,
         feedbacks: feedbacks.filter((feedback) => feedback.projectId.toString() === projectId),
         risks: risks.filter((risk) => risk.projectId.toString() === projectId),
+        finalReviews: projectReviews,
       });
       const latestFeedback = latestFeedbackByProject.get(projectId);
 
@@ -53,7 +61,13 @@ export async function GET(req) {
         startDate: project.startDate || null,
         endDate: project.endDate || null,
         status: project.status || health.status,
-        healthScore: Number.isFinite(project.healthScore) ? project.healthScore : health.score,
+        healthScore: health.score,
+        phases: sdlc.phases.map(({ name, order, status, progressPercent, notes, updatedAt }) => ({ name, order, status, progressPercent, notes, updatedAt })),
+        progressPercent: sdlc.progressPercent,
+        deliveryStatus: project.deliveryStatus || 'In Progress',
+        deliveryCycle: Number(project.deliveryCycle || 1),
+        handoverMessage: project.handoverMessage || '',
+        finalReview: [...projectReviews].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0] || null,
         lastFeedbackAt: latestFeedback?.createdAt || latestFeedback?.weekStartDate || null,
         feedbackSubmittedThisWeek: currentWeekFeedback.has(projectId),
       };

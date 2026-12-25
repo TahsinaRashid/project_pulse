@@ -4,6 +4,7 @@ const Project = require('../../../../models/Project');
 const Activity = require('../../../../models/Activity');
 const User = require('../../../../models/User');
 const { z } = require('zod');
+const { ensureProjectPhases } = require('../../../../lib/projectSdlc');
 
 function isValidDate(value) {
   if (!value) return true;
@@ -105,7 +106,13 @@ export async function POST(req) {
       startDate: parsed.data.startDate ? new Date(parsed.data.startDate) : undefined,
       endDate: parsed.data.endDate ? new Date(parsed.data.endDate) : undefined,
       status: parsed.data.status || 'ON_TRACK',
+      deliveryStatus: 'In Progress',
+      deliveryCycle: 1,
+      deliveryNote: '',
+      deliveryFeedback: '',
+      handoverMessage: '',
     });
+    await ensureProjectPhases(project._id, user._id);
 
     await Activity.create({
       projectId: project._id,

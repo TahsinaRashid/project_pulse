@@ -5,6 +5,8 @@ const Activity = require('../../../models/Activity');
 const Risk = require('../../../models/Risk');
 const EmployeeCheckIn = require('../../../models/EmployeeCheckIn');
 const ClientFeedback = require('../../../models/ClientFeedback');
+const ProjectTask = require('../../../models/ProjectTask');
+const { ensureProjectPhases } = require('../../../lib/projectSdlc');
 
 export async function GET(req) {
   try {
@@ -17,11 +19,28 @@ export async function GET(req) {
     else if (user.role === 'CLIENT') projectFilter.clientId = user._id;
     else if (user.role !== 'ADMIN') return jsonResponse({ message: 'Forbidden' }, 403);
 
-    const projects = await Project.find(projectFilter).sort({ updatedAt: -1 }).lean();
+    const storedProjects = await Project.find(projectFilter).sort({ updatedAt: -1 }).lean();
+    const sdlcResults = await Promise.all(storedProjects.map((project) => ensureProjectPhases(project._id)));
+    const projects = storedProjects.map((project, index) => ({
+      ...project,
+      progressPercent: sdlcResults[index].progressPercent,
+      deliveryStatus: project.deliveryStatus || 'In Progress',
+    }));
     const projectIds = projects.map((project) => project._id);
+    let activityFilter = { projectId: { $in: projectIds } };
+    if (user.role === 'EMPLOYEE') {
+      const assignedTasks = await ProjectTask.find({ project: { $in: projectIds }, assignedTo: user._id }).select('_id').lean();
+      activityFilter = {
+        ...activityFilter,
+        $or: [
+          { type: { $nin: ['PROJECT_TASK_CREATED', 'PROJECT_TASK_STATUS_CHANGED', 'PROJECT_TASK_PROGRESS_UPDATED'] } },
+          { taskId: { $in: assignedTasks.map((task) => task._id) } },
+        ],
+      };
+    }
     const [activities, risks, checkins, feedback, openRiskCount, checkInSummary, feedbackSummary] = projectIds.length
       ? await Promise.all([
-          Activity.find({ projectId: { $in: projectIds } }).sort({ createdAt: -1 }).limit(8).lean(),
+          Activity.find(activityFilter).sort({ createdAt: -1 }).limit(8).lean(),
           Risk.find({ projectId: { $in: projectIds }, status: 'OPEN' }).sort({ createdAt: -1 }).limit(12).lean(),
           EmployeeCheckIn.find({ projectId: { $in: projectIds } }).sort({ createdAt: -1 }).limit(12).lean(),
           ClientFeedback.find({ projectId: { $in: projectIds } }).sort({ createdAt: -1 }).limit(12).lean(),

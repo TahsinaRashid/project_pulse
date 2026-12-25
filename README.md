@@ -48,3 +48,17 @@ Project health is recalculated from client satisfaction and employee confidence 
 The client workspace is available at `/dashboard/client`. Client dashboard and project APIs require an authenticated `CLIENT` account and scope all project reads and feedback submissions to projects assigned to that client. The project detail view shows a client-safe activity timeline, this week's feedback form, and feedback history for that client.
 
 Client feedback is limited to one submission per assigned project per ISO week (Monday at 00:00 UTC). The server calculates the week start; a unique MongoDB index across project, client, and week start prevents duplicate submissions, including concurrent requests. Feedback fields are validated server-side, flagged issues require a description, and every new submission triggers a project health recalculation.
+
+## SDLC progress
+
+Projects have seven persisted SDLC phases: Requirement Analysis (10%), Planning (10%), Design (15%), Development (35%), Testing (15%), Deployment (10%), and Maintenance (5%). New projects initialize these phases when created, including projects converted from client requests. Dashboard and project-detail reads lazily create any missing phases for legacy projects, using an idempotent MongoDB upsert and a unique project/order index.
+
+Employees update phase percentages and public phase notes as part of their weekly check-in. The API validates all seven phase names, clamps inputs to integer percentages from 0 to 100, and derives phase status (`Not Started`, `In Progress`, or `Completed`) from the percentage. Overall completion is calculated on the server as the rounded weighted average: `sum(phase weight × phase percent) / 100`. The client's submitted overall percentage is not used. That computed value is stored on the project and check-in, shown in dashboards, and used by the existing health-score timeline-performance factor. The existing health-score weights remain unchanged; final-review ratings are also included in the client-satisfaction signal.
+
+Clients and administrators see read-only phase status, percentage, and public notes. Employees can update phases only for a project to which they are assigned, and the one-check-in-per-project-per-ISO-week rule still applies.
+
+## Delivery and final review
+
+The delivery lifecycle is `In Progress` → `Submitted to Admin` → either `Changes Requested` or `Approved and Handed Over` → client `Client Accepted` or `Revision Requested by Client`. Assigned employees can submit a delivery note only when weighted SDLC progress is 100% or all project tasks are done. The Admin alone can request changes, approve and hand over the project with a client-visible message, or reopen a project after a client requests a revision.
+
+After handover, the assigned client can submit one final review per delivery cycle with overall, quality, and communication ratings, written feedback, and an acceptance or revision decision. MongoDB enforces one review per project/cycle; reopening after a revision increments the cycle and permits one new review after the next handover. Client acceptance marks the project `COMPLETED`. Final-review ratings contribute to the existing client-satisfaction health factor, and phase, delivery, handover, review, and completion events are recorded in project activity history with role-appropriate descriptions.

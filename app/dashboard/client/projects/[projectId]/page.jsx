@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import ClientShell from "../../ClientShell";
 import { HealthBar, Skeleton, Spinner, Toast } from "../../../../components/UiEffects";
+import SdlcProgress from "../../../../components/SdlcProgress";
 
 const statusStyles = {
   ON_TRACK: "bg-emerald-100 text-emerald-800",
@@ -40,8 +41,8 @@ function ProjectSkeleton() {
     <div aria-label="Loading project" className="space-y-6">
       <Skeleton className="h-48 rounded-3xl ring-1 ring-[#e2e7dd]" />
       <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
-        <Skeleton className="h-[34rem] rounded-2xl ring-1 ring-[#e2e7dd]" />
-        <Skeleton className="h-[34rem] rounded-2xl ring-1 ring-[#e2e7dd]" />
+        <Skeleton className="h-136 rounded-2xl ring-1 ring-[#e2e7dd]" />
+        <Skeleton className="h-136 rounded-2xl ring-1 ring-[#e2e7dd]" />
       </div>
     </div>
   );
@@ -101,6 +102,8 @@ export default function ClientProjectPage() {
     issueFlagged: false,
     issueDescription: "",
   });
+  const [finalReview, setFinalReview] = useState({ overallRating: "5", qualityRating: "5", communicationRating: "5", feedback: "", decision: "Accept the project", revisionReason: "" });
+  const [submittingFinalReview, setSubmittingFinalReview] = useState(false);
 
   const loadProject = useCallback(async (initial = false) => {
     if (initial) setLoading(true);
@@ -155,6 +158,33 @@ export default function ClientProjectPage() {
     }
   }
 
+  async function submitFinalReview(event) {
+    event.preventDefault();
+    setActionError("");
+    setNotice("");
+    setSubmittingFinalReview(true);
+    try {
+      const response = await fetch(`/api/client/projects/${projectId}/final-review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...finalReview,
+          overallRating: Number(finalReview.overallRating),
+          qualityRating: Number(finalReview.qualityRating),
+          communicationRating: Number(finalReview.communicationRating),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "Unable to submit your final review.");
+      setNotice(result.message || "Final review submitted.");
+      await loadProject();
+    } catch (reviewError) {
+      setActionError(reviewError.message || "Unable to submit your final review.");
+    } finally {
+      setSubmittingFinalReview(false);
+    }
+  }
+
   const project = data?.project;
   const timeline = data?.timeline || [];
   const status = statusLabels[project?.status] ? project.status : "AT_RISK";
@@ -187,6 +217,7 @@ export default function ClientProjectPage() {
                   <div className="mt-2 flex flex-wrap items-center gap-3">
                     <h1 className="text-2xl font-bold tracking-tight text-[#203a2d] sm:text-3xl">{project.name}</h1>
                     <span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusStyles[status]}`}>{statusLabels[status]}</span>
+                    <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">{project.deliveryStatus || "In Progress"}</span>
                   </div>
                   <p className="mt-3 text-sm leading-6 text-[#68756b]">{project.description || "No project description provided."}</p>
                 </div>
@@ -201,6 +232,41 @@ export default function ClientProjectPage() {
                 <div><p className="text-xs font-semibold uppercase tracking-wide text-[#849087]">This week’s feedback</p><p className={`mt-1 text-sm font-semibold ${data.weekFeedback ? "text-emerald-700" : "text-amber-700"}`}>{data.weekFeedback ? "Submitted" : "Pending"}</p></div>
               </div>
             </section>
+
+            <div className="mb-6 space-y-5">
+              <SdlcProgress phases={project.phases || []} progressPercent={project.progressPercent || 0} />
+              {project.deliveryStatus === "Approved and Handed Over" && (
+                <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 sm:p-6">
+                  <h2 className="text-lg font-semibold text-emerald-950">Project delivered</h2>
+                  <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-emerald-900">{project.handoverMessage || "The project team has handed over your completed project."}</p>
+                  {data.finalReview?.cycle === project.deliveryCycle ? (
+                    <div className="mt-4 rounded-xl border border-emerald-200 bg-white p-4">
+                      <p className="font-semibold text-[#203a2d]">Your final review is recorded</p>
+                      <p className="mt-1 text-sm text-[#526458]">Overall {data.finalReview.overallRating}/5 · Quality {data.finalReview.qualityRating}/5 · Communication {data.finalReview.communicationRating}/5 · {data.finalReview.decision}</p>
+                    </div>
+                  ) : (
+                    <form onSubmit={submitFinalReview} className="mt-5 space-y-4 rounded-xl border border-emerald-200 bg-white p-4 sm:p-5">
+                      <h3 className="font-semibold text-[#203a2d]">Final review</h3>
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        {[["overallRating", "Overall rating"], ["qualityRating", "Quality"], ["communicationRating", "Communication"]].map(([key, label]) => <label key={key} className="text-sm font-semibold text-[#42574a]">{label}<select required value={finalReview[key]} onChange={(event) => setFinalReview((current) => ({ ...current, [key]: event.target.value }))} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5">{[1, 2, 3, 4, 5].map((rating) => <option key={rating} value={rating}>{rating} / 5</option>)}</select></label>)}
+                      </div>
+                      <label className="block text-sm font-semibold text-[#42574a]">Written feedback<textarea required minLength={10} maxLength={4000} rows={4} value={finalReview.feedback} onChange={(event) => setFinalReview((current) => ({ ...current, feedback: event.target.value }))} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5 font-normal leading-6" placeholder="Share your final assessment (10–4000 characters)" /></label>
+                      <label className="block text-sm font-semibold text-[#42574a]">Decision<select value={finalReview.decision} onChange={(event) => setFinalReview((current) => ({ ...current, decision: event.target.value }))} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5"><option>Accept the project</option><option>Request revision</option></select></label>
+                      {finalReview.decision === "Request revision" && <label className="block text-sm font-semibold text-[#42574a]">Revision reason<textarea required minLength={5} maxLength={2000} rows={3} value={finalReview.revisionReason} onChange={(event) => setFinalReview((current) => ({ ...current, revisionReason: event.target.value }))} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5 font-normal" /></label>}
+                      <button type="submit" disabled={submittingFinalReview} className="inline-flex items-center gap-2 rounded-xl bg-[#214b3a] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#18392c] disabled:opacity-50">{submittingFinalReview && <Spinner label="Submitting final review" />}{submittingFinalReview ? "Submitting…" : "Submit final review"}</button>
+                    </form>
+                  )}
+                </section>
+              )}
+              {data.finalReview?.cycle === project.deliveryCycle && project.deliveryStatus !== "Approved and Handed Over" && (
+                <section className="rounded-2xl border border-[#d7dfd4] bg-white p-5 shadow-sm">
+                  <h2 className="font-semibold text-[#203a2d]">Final review submitted</h2>
+                  <p className="mt-1 text-sm text-[#526458]">Overall {data.finalReview.overallRating}/5 · Quality {data.finalReview.qualityRating}/5 · Communication {data.finalReview.communicationRating}/5 · {data.finalReview.decision}</p>
+                  <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-[#526458]">{data.finalReview.feedback}</p>
+                  {data.finalReview.revisionReason && <p className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800"><span className="font-semibold">Revision reason: </span>{data.finalReview.revisionReason}</p>}
+                </section>
+              )}
+            </div>
 
             <div className="grid items-start gap-6 lg:grid-cols-[0.9fr_1.1fr]">
               <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-[#e2e7dd] sm:p-6">
@@ -245,7 +311,7 @@ export default function ClientProjectPage() {
                   <ol className="timeline-list space-y-0">
                     {timeline.map((item, index) => (
                       <li key={item.id} style={{ "--item-index": index }} className="relative flex gap-4 pb-6 last:pb-0">
-                        {index < timeline.length - 1 && <span aria-hidden="true" className="absolute left-[7px] top-4 h-full w-px bg-[#e2e7dd]" />}
+                        {index < timeline.length - 1 && <span aria-hidden="true" className="absolute left-1.75 top-4 h-full w-px bg-[#e2e7dd]" />}
                         <span aria-hidden="true" className={`relative mt-1.5 size-4 shrink-0 rounded-full border-[3px] border-white ring-1 ${item.type === "FEEDBACK_SUBMITTED" ? "bg-[#f3a879] ring-[#f3a879]" : item.type.includes("RISK") ? "bg-amber-500 ring-amber-500" : item.type === "PROJECT_STATUS_CHANGED" ? "bg-[#52735c] ring-[#52735c]" : "bg-[#8ba78d] ring-[#8ba78d]"}`} />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">

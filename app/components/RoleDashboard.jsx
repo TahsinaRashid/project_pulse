@@ -193,6 +193,7 @@ export default function HomePage() {
                         <p className="mt-1 text-sm font-medium">{formatDate(project.endDate)}</p>
                       </div>
                     </div>
+                    <div className="mt-4 rounded-lg bg-slate-50 p-3"><div className="flex items-center justify-between gap-2 text-sm"><span className="font-medium text-slate-600">SDLC progress</span><span className="font-semibold text-emerald-800">{project.progressPercent ?? 0}% · {project.deliveryStatus || "In Progress"}</span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-emerald-600" style={{ width: `${project.progressPercent ?? 0}%` }} /></div></div>
                   </article>
                 ))
               )}

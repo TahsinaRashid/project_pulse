@@ -9,13 +9,25 @@ const {
   recalculateProjectHealth,
 } = require('../../../../lib/employee');
 const { z } = require('zod');
+const ProjectPhase = require('../../../../models/ProjectPhase');
+const { phaseDefinitions, progressStatus, ensureProjectPhases, refreshProjectProgress } = require('../../../../lib/projectSdlc');
+
+const phaseUpdateSchema = z.object({
+  name: z.enum(phaseDefinitions.map((phase) => phase.name)),
+  progressPercent: z.number().int().min(0).max(100),
+  notes: z.string().trim().max(2000).optional().default(''),
+});
 
 const checkinSchema = z.object({
   projectId: z.string().refine((value) => ObjectId.isValid(value), 'Invalid project ID.'),
   progressSummary: z.string().trim().min(1, 'Progress summary is required.').max(2000),
   blockers: z.string().trim().max(2000).optional().default(''),
   confidenceLevel: z.number().int().min(1).max(5),
-  completionPercentage: z.number().min(0).max(100),
+  phases: z.array(phaseUpdateSchema).length(7).optional(),
+}).superRefine((value, context) => {
+  if (value.phases && new Set(value.phases.map((phase) => phase.name)).size !== phaseDefinitions.length) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: 'Include each SDLC phase exactly once.' });
+  }
 });
 
 export async function POST(req) {
@@ -37,9 +49,37 @@ export async function POST(req) {
     await ensureCheckInUniqueIndex();
 
     const weekStartDate = getIsoWeekStart();
+    const existing = await EmployeeCheckIn.findOne({ projectId: access.project._id, employeeId: user._id, weekStartDate }).lean();
+    if (existing) return jsonResponse({ message: 'You have already submitted this week’s check-in for this project.' }, 409);
+
+    await ensureProjectPhases(access.project._id);
+    if (parsed.data.phases) {
+      const currentPhases = await ProjectPhase.find({ projectId: access.project._id }).sort({ order: 1 }).lean();
+      for (const phaseUpdate of parsed.data.phases) {
+        const phase = currentPhases.find((entry) => entry.name === phaseUpdate.name);
+        const status = progressStatus(phaseUpdate.progressPercent);
+        const changed = phase.progressPercent !== phaseUpdate.progressPercent || (phase.notes || '') !== phaseUpdate.notes;
+        await ProjectPhase.updateOne(
+          { _id: phase._id },
+          { $set: { progressPercent: phaseUpdate.progressPercent, status, notes: phaseUpdate.notes, updatedBy: user._id, updatedAt: new Date() } }
+        );
+        if (changed) {
+          await recordActivity({
+            projectId: access.project._id,
+            actorId: user._id,
+            type: 'SDLC_PHASE_UPDATED',
+            description: `${phase.name} progress updated to ${phaseUpdate.progressPercent}%.`,
+          });
+        }
+      }
+    }
+    const { progressPercent } = await refreshProjectProgress(access.project._id);
     const checkin = await EmployeeCheckIn.create({
-      ...parsed.data,
       projectId: parsed.data.projectId,
+      progressSummary: parsed.data.progressSummary,
+      blockers: parsed.data.blockers,
+      confidenceLevel: parsed.data.confidenceLevel,
+      completionPercentage: progressPercent,
       employeeId: user._id,
       weekStartDate,
       createdAt: new Date(),
@@ -51,7 +91,7 @@ export async function POST(req) {
       description: 'Weekly check-in submitted.',
     });
     const health = await recalculateProjectHealth(access.project._id, user._id);
-    return jsonResponse({ checkin, health }, 201);
+    return jsonResponse({ checkin, health, progressPercent }, 201);
   } catch (error) {
     if (error.code === 11000) {
       return jsonResponse({ message: 'You have already submitted this week’s check-in for this project.' }, 409);

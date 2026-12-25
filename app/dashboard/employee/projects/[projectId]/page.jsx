@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { HealthBar, Skeleton, Spinner, Toast } from "../../../../components/UiEffects";
+import EmployeeTasks from "./EmployeeTasks";
+import SdlcProgress from "../../../../components/SdlcProgress";
 
 const statusStyles = {
   ON_TRACK: "bg-emerald-100 text-emerald-800",
@@ -49,6 +51,9 @@ export default function EmployeeProjectPage() {
   const [savingRiskId, setSavingRiskId] = useState("");
   const [notice, setNotice] = useState("");
   const [actionError, setActionError] = useState("");
+  const [phaseEdits, setPhaseEdits] = useState([]);
+  const [deliveryNote, setDeliveryNote] = useState("");
+  const [savingDelivery, setSavingDelivery] = useState(false);
 
   const loadProject = useCallback(async (initial = false) => {
     if (initial) setLoading(true);
@@ -63,6 +68,7 @@ export default function EmployeeProjectPage() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.message || "Unable to load project details.");
       setData(result);
+      setPhaseEdits((result.project?.phases || []).map((phase) => ({ ...phase })));
       setMitigationPlans(Object.fromEntries((result.risks || []).map((risk) => [risk._id, risk.mitigationPlan || ""])));
       setActionError("");
     } catch (loadError) {
@@ -92,7 +98,7 @@ export default function EmployeeProjectPage() {
           progressSummary: checkin.progressSummary,
           blockers: checkin.blockers,
           confidenceLevel: Number(checkin.confidenceLevel),
-          completionPercentage: Number(checkin.completionPercentage),
+          phases: phaseEdits.map(({ name, progressPercent, notes }) => ({ name, progressPercent: Number(progressPercent), notes: notes || "" })),
         }),
       });
       const result = await response.json();
@@ -105,6 +111,37 @@ export default function EmployeeProjectPage() {
     } finally {
       setSavingCheckin(false);
     }
+  }
+
+  async function submitDelivery(event) {
+    event.preventDefault();
+    setActionError("");
+    setNotice("");
+    setSavingDelivery(true);
+    try {
+      const response = await fetch(`/api/employee/projects/${projectId}/delivery`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deliveryNote }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "Unable to submit delivery.");
+      setNotice(result.message || "Project submitted to Admin.");
+      setDeliveryNote("");
+      await loadProject();
+    } catch (submitError) {
+      setActionError(submitError.message || "Unable to submit delivery.");
+    } finally {
+      setSavingDelivery(false);
+    }
+  }
+
+  function updatePhase(name, field, value) {
+    setPhaseEdits((current) => current.map((phase) => phase.name === name ? {
+      ...phase,
+      [field]: value,
+      ...(field === "progressPercent" ? { status: value >= 100 ? "Completed" : value > 0 ? "In Progress" : "Not Started" } : {}),
+    } : phase));
   }
 
   async function submitRisk(event) {
@@ -197,27 +234,42 @@ export default function EmployeeProjectPage() {
               </div>
               <div className="mt-5 grid gap-4 sm:grid-cols-3">
                 <DetailMetric label="Project timeline" value={`${formatDate(project.startDate)} – ${formatDate(project.endDate)}`} />
-                <DetailMetric label="Latest estimated completion" value={`${project.completionPercentage ?? data.checkin?.completionPercentage ?? 0}%`} />
+                <DetailMetric label="Weighted SDLC progress" value={`${project.progressPercent ?? 0}%`} />
                 <DetailMetric label="This week’s check-in" value={checkinExists ? "Submitted" : "Pending"} />
               </div>
             </section>
 
+            <section className="mb-6 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">Delivery and handover</h2><p className="mt-1 text-sm text-slate-500">Current state: {project.deliveryStatus || "In Progress"}</p></div></div>
+              {project.deliveryStatus === "Changes Requested" && project.deliveryFeedback && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><p className="font-semibold">Changes requested by Admin</p><p className="mt-1 whitespace-pre-wrap">{project.deliveryFeedback}</p></div>}
+              {project.deliveryStatus === "Submitted to Admin" && project.deliveryNote && <p className="mb-4 rounded-xl bg-slate-50 p-3 text-sm leading-6 text-slate-700"><span className="font-semibold">Your delivery note: </span>{project.deliveryNote}</p>}
+              {["In Progress", "Changes Requested"].includes(project.deliveryStatus || "In Progress") ? (
+                <form onSubmit={submitDelivery} className="space-y-3">
+                  <label className="block text-sm font-medium text-slate-700">Delivery note for Admin<textarea required minLength={1} maxLength={4000} rows={3} value={deliveryNote} onChange={(event) => setDeliveryNote(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 font-normal outline-none focus:border-emerald-600 focus:bg-white" placeholder="Summarize what is ready for review" /></label>
+                  <button type="submit" disabled={savingDelivery || !project.canSubmitDelivery} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50">{savingDelivery && <Spinner label="Submitting delivery" />}{savingDelivery ? "Submitting…" : "Submit to Admin"}</button>
+                  {!project.canSubmitDelivery && <p className="text-xs text-slate-500">Reach 100% weighted SDLC progress or finish all project tasks to submit.</p>}
+                </form>
+              ) : null}
+            </section>
+
             <div className="grid items-start gap-6 lg:grid-cols-2">
               <div className="space-y-6">
+                <EmployeeTasks projectId={projectId} />
                 <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:p-6">
                   <div className="mb-4">
                     <h2 className="text-lg font-semibold">Weekly check-in</h2>
                     <p className="mt-1 text-sm text-slate-500">One submission per project each ISO week (Monday–Sunday).</p>
                   </div>
                   {checkinExists ? (
-                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                    <div className="space-y-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
                       <p className="text-sm font-semibold text-emerald-800">This week’s check-in is submitted</p>
                       <p className="mt-3 text-sm leading-6 text-slate-700">{data.checkin.progressSummary}</p>
                       {data.checkin.blockers && <p className="mt-2 text-sm text-slate-600"><span className="font-medium">Blockers:</span> {data.checkin.blockers}</p>}
                       <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs font-medium text-slate-600">
                         <span>Confidence: {data.checkin.confidenceLevel}/5</span>
-                        <span>Estimated completion: {data.checkin.completionPercentage}%</span>
+                        <span>Weighted SDLC progress: {project.progressPercent ?? data.checkin.completionPercentage ?? 0}%</span>
                       </div>
+                      <SdlcProgress phases={project.phases || []} progressPercent={project.progressPercent || 0} />
                     </div>
                   ) : (
                     <form onSubmit={submitCheckin} className="space-y-4">
@@ -235,10 +287,9 @@ export default function EmployeeProjectPage() {
                             {[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>{value} / 5</option>)}
                           </select>
                         </label>
-                        <label className="block text-sm font-medium text-slate-700">Estimated completion (%) <span className="text-rose-600">*</span>
-                          <input required type="number" min="0" max="100" step="1" value={checkin.completionPercentage} onChange={(event) => setCheckin({ ...checkin, completionPercentage: event.target.value })} className="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 outline-none focus:border-emerald-600 focus:bg-white" placeholder="0–100" />
-                        </label>
+                        <p className="self-end text-sm text-slate-500">Overall completion is calculated from SDLC phase weights.</p>
                       </div>
+                      <SdlcProgress phases={phaseEdits} progressPercent={phaseEdits.length ? Math.round(phaseEdits.reduce((total, phase) => total + phase.weight * phase.progressPercent, 0) / 100) : 0} editable onPhaseChange={updatePhase} />
                       <button type="submit" disabled={savingCheckin} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto">{savingCheckin && <Spinner label="Submitting check-in" />}{savingCheckin ? "Submitting..." : "Submit weekly check-in"}</button>
                     </form>
                   )}
@@ -299,7 +350,7 @@ export default function EmployeeProjectPage() {
                   <ol className="timeline-list relative space-y-0">
                     {data.timeline.map((item, index) => (
                       <li key={item.id} style={{ "--item-index": index }} className="relative flex gap-3 pb-6 last:pb-0">
-                        {index < data.timeline.length - 1 && <span aria-hidden="true" className="absolute left-[11px] top-6 h-full w-px bg-slate-200" />}
+                        {index < data.timeline.length - 1 && <span aria-hidden="true" className="absolute left-2.75 top-6 h-full w-px bg-slate-200" />}
                         <span aria-hidden="true" className={`relative mt-1 h-6 w-6 shrink-0 rounded-full ring-4 ring-white ${item.type === "FEEDBACK_SUBMITTED" ? "bg-sky-500" : item.type.startsWith("RISK") ? "bg-rose-500" : item.type === "PROJECT_STATUS_CHANGED" ? "bg-amber-500" : "bg-emerald-500"}`} />
                         <div className="min-w-0 flex-1">
                           <p className="text-sm leading-6 text-slate-800">{item.description}</p>

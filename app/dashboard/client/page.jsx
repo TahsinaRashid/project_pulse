@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import ClientShell from "./ClientShell";
+import ProjectRequests from "./ProjectRequests";
 import { HealthBar, Skeleton } from "../../components/UiEffects";
 
 const statusStyles = {
@@ -65,6 +66,11 @@ function ProjectCard({ project }) {
         </div>
       </div>
 
+      <div className="mt-5 rounded-xl bg-[#f7f8f4] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="font-semibold text-[#42574a]">SDLC progress</span><span className="font-bold text-[#214b3a]">{project.progressPercent ?? 0}% · {project.deliveryStatus || "In Progress"}</span></div>
+        <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#e2e7dd]"><div className="h-full rounded-full bg-[#52735c]" style={{ width: `${project.progressPercent ?? 0}%` }} /></div>
+      </div>
+
       <div className="mt-5 flex flex-wrap items-end justify-between gap-4 border-t border-[#edf0e9] pt-4">
         <div className="min-w-32">
           <p className="text-xs font-semibold uppercase tracking-wide text-[#849087]">Health score</p>
@@ -76,7 +82,7 @@ function ProjectCard({ project }) {
           This week: {project.feedbackSubmittedThisWeek ? "Feedback submitted" : "Feedback pending"}
         </span>
       </div>
-      <p className="mt-4 text-right text-sm font-semibold text-[#66816d] transition group-hover:text-[#214b3a]">View project <span aria-hidden="true">→</span></p>
+      <p className="mt-4 text-right text-sm font-semibold text-[#66816d] transition group-hover:text-[#214b3a]">{project.deliveryStatus === "Approved and Handed Over" && project.finalReview?.cycle !== project.deliveryCycle ? "Review delivered project" : "View project"} <span aria-hidden="true">→</span></p>
     </Link>
   );
 }
@@ -176,6 +182,7 @@ export default function ClientDashboardPage() {
                 </div>
               )}
             </section>
+            <ProjectRequests />
           </>
         ) : null}
       </main>
