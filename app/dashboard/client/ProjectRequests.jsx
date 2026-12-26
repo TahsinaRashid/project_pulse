@@ -10,10 +10,26 @@ const statusStyles = {
   Submitted: "bg-sky-100 text-sky-800",
   "Under Review": "bg-amber-100 text-amber-800",
   "Needs Clarification": "bg-orange-100 text-orange-800",
+  "Quote Sent": "bg-violet-100 text-violet-800",
+  "Quote Declined": "bg-rose-100 text-rose-800",
+  "Quote Expired": "bg-slate-100 text-slate-700",
+  "Paid and Ready to Start": "bg-emerald-100 text-emerald-800",
   Accepted: "bg-emerald-100 text-emerald-800",
   Rejected: "bg-rose-100 text-rose-800",
+  Refunded: "bg-slate-100 text-slate-700",
 };
-const emptyForm = () => ({ title: "", projectType: projectTypes[0], description: "", expectedDeadline: "", budgetRange: "", requirements: [{ title: "", details: "", priority: "Must Have" }] });
+const emptyForm = () => ({ title: "", projectType: projectTypes[0], description: "", expectedDeadline: "", requirements: [{ title: "", details: "", priority: "Must Have" }] });
+
+function formatDate(value) {
+  if (!value) return "Not set";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Not set" : date.toLocaleDateString(undefined, { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
+}
+
+function formatMoney(value, currency) {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? `${currency || "BDT"} ${amount.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : "Not available";
+}
 
 function RequestSkeleton() {
   return <div aria-label="Loading project requests" className="space-y-3">{[1, 2].map((item) => <Skeleton key={item} className="h-28 rounded-xl" />)}</div>;
@@ -25,9 +41,11 @@ export default function ProjectRequests() {
   const [editingId, setEditingId] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [actionRequestId, setActionRequestId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [formOpen, setFormOpen] = useState(false);
+  const [decisionMessages, setDecisionMessages] = useState({});
 
   const loadRequests = useCallback(async (initial = false) => {
     if (initial) setLoading(true);
@@ -64,7 +82,6 @@ export default function ProjectRequests() {
       projectType: request.projectType || projectTypes[0],
       description: request.description || "",
       expectedDeadline: request.expectedDeadline ? new Date(request.expectedDeadline).toISOString().slice(0, 10) : "",
-      budgetRange: request.budgetRange || "",
       requirements: request.requirements?.length ? request.requirements.map((item) => ({ ...item })) : emptyForm().requirements,
     });
     setNotice("");
@@ -107,6 +124,7 @@ export default function ProjectRequests() {
     if (!window.confirm("Cancel this project request?")) return;
     setError("");
     setNotice("");
+    setActionRequestId(request._id);
     try {
       const response = await fetch(`/api/client/project-requests/${request._id}`, { method: "DELETE" });
       const result = await response.json();
@@ -116,6 +134,35 @@ export default function ProjectRequests() {
       await loadRequests();
     } catch (cancelError) {
       setError(cancelError.message || "Unable to cancel the request.");
+    } finally {
+      setActionRequestId("");
+    }
+  }
+
+  async function submitDecision(request, action) {
+    const message = decisionMessages[request._id] || "";
+    if (action === "Ask for price change" && !message.trim()) {
+      setError("Tell the team what you would like to change.");
+      return;
+    }
+    setError("");
+    setNotice("");
+    setActionRequestId(request._id);
+    try {
+      const response = await fetch(`/api/client/project-requests/${request._id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, message }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "Unable to send your response.");
+      setDecisionMessages((current) => ({ ...current, [request._id]: "" }));
+      setNotice(result.message || "Your response was sent to the project team.");
+      await loadRequests();
+    } catch (decisionError) {
+      setError(decisionError.message || "Unable to send your response.");
+    } finally {
+      setActionRequestId("");
     }
   }
 
@@ -130,11 +177,34 @@ export default function ProjectRequests() {
         </div>
       ) : <div className="space-y-3">{requests.map((request) => {
         const editable = ["Submitted", "Needs Clarification"].includes(request.status);
+        const quoteVisible = Boolean(request.quote && !request.quoteWithdrawnAt);
+        const canAskForChange = ["Quote Sent", "Quote Expired", "Quote Declined"].includes(request.status);
+        const actionPending = actionRequestId === request._id;
         return <article key={request._id} className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-[#e2e7dd] transition hover:-translate-y-0.5 hover:shadow-md sm:p-5">
-          <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><h3 className="font-semibold text-[#203a2d]">{request.title}</h3><p className="mt-1 text-sm text-[#718074]">{request.projectType} · Expected {new Date(request.expectedDeadline).toLocaleDateString()}</p></div><span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusStyles[request.status] || "bg-slate-100 text-slate-700"}`}>{request.status}</span></div>
+          <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><h3 className="font-semibold text-[#203a2d]">{request.title}</h3><p className="mt-1 text-sm text-[#718074]">{request.projectType} · Expected {formatDate(request.expectedDeadline)}</p></div><span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusStyles[request.status] || "bg-slate-100 text-slate-700"}`}>{request.status}</span></div>
           {request.adminResponseMessage && <div className="mt-4 rounded-xl bg-[#f3f5ef] px-4 py-3 text-sm leading-6 text-[#42574a]"><span className="font-semibold">Reply from the team: </span>{request.adminResponseMessage}</div>}
+          {request.clientResponseMessage && <div className="mt-3 rounded-xl bg-[#f8faf6] px-4 py-3 text-sm leading-6 text-[#526458]"><span className="font-semibold">Your message: </span>{request.clientResponseMessage}</div>}
+          {quoteVisible && <section className="mt-4 rounded-xl border border-violet-200 bg-violet-50/60 p-4">
+            <h4 className="font-semibold text-[#354a3c]">{request.status === "Quote Sent" ? "Price quote" : "Earlier price quote"}</h4>
+            <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+              <div><dt className="text-xs font-medium text-[#718074]">Estimated price range</dt><dd className="mt-1 font-semibold text-[#354a3c]">{formatMoney(request.quote.minPrice, request.quote.currency)} – {formatMoney(request.quote.maxPrice, request.quote.currency)}</dd></div>
+              <div><dt className="text-xs font-medium text-[#718074]">Amount to pay</dt><dd className="mt-1 font-semibold text-[#214b3a]">{formatMoney(request.quote.finalPrice, request.quote.currency)}</dd></div>
+              <div><dt className="text-xs font-medium text-[#718074]">Estimated delivery</dt><dd className="mt-1 font-medium text-[#354a3c]">{request.quote.deliveryDays ? `About ${request.quote.deliveryDays} days` : request.quote.expectedEndDate ? `By ${formatDate(request.quote.expectedEndDate)}` : "To be confirmed"}</dd></div>
+              <div><dt className="text-xs font-medium text-[#718074]">Valid through</dt><dd className="mt-1 font-medium text-[#354a3c]">{formatDate(request.quote.validityDate)}</dd></div>
+            </dl>
+            {request.quote.message && <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-[#42574a]"><span className="font-semibold">Message from the team: </span>{request.quote.message}</p>}
+            {request.status === "Quote Sent" && <div className="mt-4 space-y-3 border-t border-violet-200 pt-4">
+              <div className="flex flex-wrap gap-2"><button type="button" disabled className="rounded-lg bg-[#214b3a] px-4 py-2.5 text-sm font-semibold text-white opacity-60">Accept and pay 100% in advance</button><button type="button" disabled={actionPending} onClick={() => submitDecision(request, "Decline Quote")} className="rounded-lg border border-rose-200 bg-white px-4 py-2.5 text-sm font-semibold text-rose-800 disabled:opacity-50">{actionPending ? "Sending…" : "Decline quote"}</button></div>
+              <p className="text-xs text-[#718074]">Payment will be connected in the next step.</p>
+              <label className="block text-sm font-medium text-[#42574a]">Optional reason for declining<textarea maxLength={2000} value={decisionMessages[request._id] || ""} onChange={(event) => setDecisionMessages((current) => ({ ...current, [request._id]: event.target.value }))} rows={2} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-white px-3 py-2 font-normal" /></label>
+            </div>}
+            {canAskForChange && <div className="mt-4 space-y-2 border-t border-violet-200 pt-4">
+              <label className="block text-sm font-medium text-[#42574a]">{request.status === "Quote Expired" ? "Ask for a new quote" : "Ask for a price change"}<textarea required maxLength={2000} value={decisionMessages[request._id] || ""} onChange={(event) => setDecisionMessages((current) => ({ ...current, [request._id]: event.target.value }))} rows={2} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-white px-3 py-2 font-normal" placeholder="Tell the team what you would like to change" /></label>
+              <button type="button" disabled={actionPending || !(decisionMessages[request._id] || "").trim()} onClick={() => submitDecision(request, "Ask for price change")} className="rounded-lg border border-[#cbd6c9] bg-white px-4 py-2 text-sm font-semibold text-[#365541] disabled:opacity-50">{actionPending ? "Sending…" : request.status === "Quote Expired" ? "Ask for a new quote" : "Ask for a price change"}</button>
+            </div>}
+          </section>}
           {request.convertedProject && <p className="mt-3 text-sm font-semibold text-emerald-800">Your project is now in My Projects.</p>}
-          {editable && <div className="mt-3 flex flex-wrap gap-2 border-t border-[#edf0e9] pt-3"><button type="button" onClick={() => startEditing(request)} className="rounded-lg border border-[#cbd6c9] px-3 py-2 text-sm font-semibold text-[#365541] hover:bg-[#f7f7f2]">Edit request</button><button type="button" onClick={() => cancelRequest(request)} className="rounded-lg px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50">Cancel request</button></div>}
+          {editable && <div className="mt-3 flex flex-wrap gap-2 border-t border-[#edf0e9] pt-3"><button type="button" disabled={actionPending} onClick={() => startEditing(request)} className="rounded-lg border border-[#cbd6c9] px-3 py-2 text-sm font-semibold text-[#365541] hover:bg-[#f7f7f2] disabled:opacity-50">Edit request</button><button type="button" disabled={actionPending} onClick={() => cancelRequest(request)} className="rounded-lg px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">{actionPending ? "Working…" : "Cancel request"}</button></div>}
         </article>;
       })}</div>}
 
@@ -145,10 +215,7 @@ export default function ProjectRequests() {
           <label className="block text-sm font-medium text-[#42574a]">Project title<input required maxLength={160} value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5 font-normal outline-none focus:border-[#66816d] focus:bg-white" /></label>
           <label className="block text-sm font-medium text-[#42574a]">Project type<select value={form.projectType} onChange={(event) => setForm({ ...form, projectType: event.target.value })} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5 outline-none focus:border-[#66816d] focus:bg-white">{projectTypes.map((type) => <option key={type}>{type}</option>)}</select></label>
           <label className="block text-sm font-medium text-[#42574a]">Description<textarea required maxLength={6000} rows={3} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5 font-normal leading-6 outline-none focus:border-[#66816d] focus:bg-white" /></label>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-sm font-medium text-[#42574a]">Expected deadline<input required type="date" value={form.expectedDeadline} onChange={(event) => setForm({ ...form, expectedDeadline: event.target.value })} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5 outline-none focus:border-[#66816d] focus:bg-white" /></label>
-            <label className="block text-sm font-medium text-[#42574a]">Budget range <span className="font-normal text-[#87938a]">(optional)</span><input maxLength={160} value={form.budgetRange} onChange={(event) => setForm({ ...form, budgetRange: event.target.value })} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5 font-normal outline-none focus:border-[#66816d] focus:bg-white" placeholder="e.g. $5k–$10k" /></label>
-          </div>
+          <label className="block text-sm font-medium text-[#42574a]">Expected deadline<input required type="date" value={form.expectedDeadline} onChange={(event) => setForm({ ...form, expectedDeadline: event.target.value })} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5 outline-none focus:border-[#66816d] focus:bg-white" /></label>
 
           <fieldset className="space-y-3 border-t border-[#edf0e9] pt-4">
             <div className="flex items-center justify-between gap-2"><legend className="text-sm font-semibold text-[#42574a]">Requirements <span className="text-rose-600">*</span></legend><button type="button" onClick={() => setForm((current) => ({ ...current, requirements: [...current.requirements, { title: "", details: "", priority: "Must Have" }] }))} className="text-sm font-semibold text-[#52735c] hover:text-[#214b3a]">+ Add item</button></div>

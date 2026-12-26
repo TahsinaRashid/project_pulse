@@ -11,6 +11,8 @@ const { getIsoWeekStart, getAssignedProject } = require('../../../../../lib/empl
 const { computeHealth } = require('../../../../../lib/healthScore');
 const { ensureProjectPhases } = require('../../../../../lib/projectSdlc');
 const ProjectFinalReview = require('../../../../../models/ProjectFinalReview');
+const DeliveryPackage = require('../../../../../models/DeliveryPackage');
+const { getDeliveryEncryptionKey, decryptDeliverySecret } = require('../../../../../lib/deliveryEncryption');
 
 export async function GET(req, { params }) {
   try {
@@ -38,6 +40,16 @@ export async function GET(req, { params }) {
       ProjectTask.find({ project: project._id }).select('status').lean(),
       ProjectFinalReview.find({ projectId: project._id }).lean(),
     ]);
+    const savedDeliveryPackage = await DeliveryPackage.findOne({ projectId: project._id }).sort({ createdAt: -1, _id: -1 }).lean();
+    const deliveryPackage = savedDeliveryPackage?.submittedBy?.toString() === user._id.toString() ? {
+      githubUrl: savedDeliveryPackage.githubUrl,
+      liveUrl: savedDeliveryPackage.liveUrl,
+      loginUrlOrNote: savedDeliveryPackage.loginUrlOrNote || '',
+      adminUsername: decryptDeliverySecret(savedDeliveryPackage.encryptedAdminUsername),
+      deliveryNote: savedDeliveryPackage.deliveryNote,
+      credentialsSubmitted: true,
+      submittedAt: savedDeliveryPackage.createdAt,
+    } : null;
     const assignedTaskIds = new Set(assignedTasks.map((task) => task._id.toString()));
 
     const actorIds = new Set();
@@ -118,13 +130,17 @@ export async function GET(req, { params }) {
         deliveryFeedback: project.deliveryFeedback || '',
         canSubmitDelivery: sdlc.progressPercent >= 100 || (allProjectTasks.length > 0 && allProjectTasks.every((task) => task.status === 'Done')),
       },
+      deliveryPackage,
       checkin: ownCheckin,
       risks,
       timeline,
       weekStartDate: weekStartDate.toISOString(),
     }, 200, { 'Cache-Control': 'no-store' });
   } catch (error) {
-    console.error('[employee/project] Failed to load project details', error);
+    if (error.code === 'DELIVERY_ENCRYPTION_KEY_INVALID') {
+      return jsonResponse({ message: 'Delivery encryption is not configured. Set DELIVERY_ENCRYPTION_KEY to exactly 64 hexadecimal characters.' }, 500);
+    }
+    console.error('[employee/project] Failed to load project details', error?.code || error?.name || 'Unknown error');
     return jsonResponse({ message: 'Unable to load this project right now.' }, 500);
   }
 }

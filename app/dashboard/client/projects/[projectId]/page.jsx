@@ -57,10 +57,6 @@ function SubmittedFeedback({ feedback }) {
     <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-4">
       <p className="font-semibold text-emerald-900">This week’s feedback is submitted</p>
       <p className="mt-1 text-xs text-emerald-800">Submitted {formatDateTime(feedback.createdAt || feedback.weekStartDate)}</p>
-      <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
-        <div><dt className="text-xs text-[#718074]">Satisfaction</dt><dd className="mt-1 font-semibold text-[#203a2d]">{feedback.satisfactionRating}/5</dd></div>
-        <div><dt className="text-xs text-[#718074]">Communication</dt><dd className="mt-1 font-semibold text-[#203a2d]">{feedback.communicationRating}/5</dd></div>
-      </dl>
       {feedback.comments && <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-[#526458]">{feedback.comments}</p>}
       {feedback.issueFlagged && (
         <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
@@ -91,6 +87,7 @@ export default function ClientProjectPage() {
   });
   const [finalReview, setFinalReview] = useState({ overallRating: "5", qualityRating: "5", communicationRating: "5", feedback: "", decision: "Accept the project", revisionReason: "" });
   const [submittingFinalReview, setSubmittingFinalReview] = useState(false);
+  const [showDeliveryCredentials, setShowDeliveryCredentials] = useState(false);
 
   const loadProject = useCallback(async (initial = false) => {
     if (initial) setLoading(true);
@@ -172,6 +169,16 @@ export default function ClientProjectPage() {
     }
   }
 
+  async function copyCredential(value, label) {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Copy is not available in this browser.");
+      await navigator.clipboard.writeText(value);
+      setNotice(`${label} copied.`);
+    } catch (copyError) {
+      setActionError(copyError.message || `Unable to copy ${label.toLowerCase()}.`);
+    }
+  }
+
   const project = data?.project;
 
   return (
@@ -206,7 +213,7 @@ export default function ClientProjectPage() {
                   <p className="mt-3 text-sm leading-6 text-[#68756b]">{project.description || "No project description provided."}</p>
                 </div>
                 <div className="min-w-36 rounded-2xl bg-[#f3f5ef] px-5 py-4 text-center">
-                  <HealthBadge score={project.healthScore} />
+                  <HealthBadge score={project.healthScore} status={project.status} friendly />
                 </div>
               </div>
               <div className="mt-6 grid gap-4 border-t border-[#edf0e9] pt-5 sm:grid-cols-2">
@@ -216,18 +223,39 @@ export default function ClientProjectPage() {
             </section>
 
             <div className="mb-6 space-y-5">
-              <section className="rounded-2xl border border-[#e2e7dd] bg-white p-5 shadow-sm sm:p-6"><ProgressBar value={project.progressPercent} label="Project progress" large /><StepperPlain phases={project.phases || []} progressPercent={project.progressPercent || 0} /></section>
+              <section className="rounded-2xl border border-[#e2e7dd] bg-white p-5 shadow-sm sm:p-6"><ProgressBar value={project.progressPercent} label="Overall SDLC progress" large /><StepperPlain phases={project.phases || []} progressPercent={project.progressPercent || 0} /></section>
+              {data.deliveryPackage && (
+                <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 sm:p-6">
+                  <h2 className="text-lg font-semibold text-emerald-950">Your project is delivered</h2>
+                  <p className="mt-1 text-sm leading-6 text-emerald-900">Your project is ready. Here are the website and sign-in details.</p>
+                  <div className="mt-4 flex flex-wrap gap-3">
+                    <a href={data.deliveryPackage.liveUrl} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-[#214b3a] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#18392c]">Visit your website</a>
+                    <a href={data.deliveryPackage.githubUrl} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-[#b8cdb8] bg-white px-4 py-2.5 text-sm font-semibold text-[#315d3b] hover:bg-[#f7faf5]">View project files</a>
+                  </div>
+                  {data.deliveryPackage.loginUrlOrNote && <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-[#354a3c]"><span className="font-semibold">Sign-in help: </span>{data.deliveryPackage.loginUrlOrNote}</p>}
+                  <div className="mt-4 rounded-xl border border-emerald-200 bg-white p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-[#203a2d]">Admin sign-in details</h3><button type="button" onClick={() => setShowDeliveryCredentials((visible) => !visible)} className="rounded-lg border border-[#d7dfd4] px-3 py-1.5 text-xs font-semibold text-[#365541]">{showDeliveryCredentials ? "Hide details" : "Show details"}</button></div>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                      <label className="block text-sm font-medium text-[#42574a]">Admin email or username<div className="mt-1 flex gap-2"><input readOnly value={showDeliveryCredentials ? data.deliveryPackage.adminUsername : "••••••••"} className="min-w-0 flex-1 rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2" /><button type="button" onClick={() => copyCredential(data.deliveryPackage.adminUsername, "Admin username")} className="rounded-lg border border-[#d7dfd4] px-3 text-xs font-semibold">Copy</button></div></label>
+                      <label className="block text-sm font-medium text-[#42574a]">Admin password<div className="mt-1 flex gap-2"><input readOnly type={showDeliveryCredentials ? "text" : "password"} value={data.deliveryPackage.adminPassword} className="min-w-0 flex-1 rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2" /><button type="button" onClick={() => copyCredential(data.deliveryPackage.adminPassword, "Admin password")} className="rounded-lg border border-[#d7dfd4] px-3 text-xs font-semibold">Copy</button></div></label>
+                    </div>
+                    <p className="mt-3 text-xs leading-5 text-[#718074]">For your safety, change this temporary password after your first sign-in.</p>
+                  </div>
+                  <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-emerald-900"><span className="font-semibold">Delivery note: </span>{data.deliveryPackage.deliveryNote}</p>
+                  <p className="mt-2 text-sm font-semibold text-emerald-950">Message from your project team</p>
+                  <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-emerald-900">{project.handoverMessage || "The project team has handed over your completed project."}</p>
+                </section>
+              )}
               {project.deliveryStatus === "Approved and Handed Over" && (
                 <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 sm:p-6">
-                  <h2 className="text-lg font-semibold text-emerald-950">Project delivered</h2>
-                  <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-emerald-900">{project.handoverMessage || "The project team has handed over your completed project."}</p>
                   {data.finalReview?.cycle === project.deliveryCycle ? (
-                    <div className="mt-4 rounded-xl border border-emerald-200 bg-white p-4">
+                    <div className="rounded-xl border border-emerald-200 bg-white p-4">
                       <p className="font-semibold text-[#203a2d]">Your final review is recorded</p>
-                      <p className="mt-1 text-sm text-[#526458]">Overall {data.finalReview.overallRating}/5 · Quality {data.finalReview.qualityRating}/5 · Communication {data.finalReview.communicationRating}/5 · {data.finalReview.decision}</p>
+                      <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-[#526458]">{data.finalReview.feedback}</p>
+                      <p className="mt-2 text-sm font-medium text-[#526458]">Decision: {data.finalReview.decision}</p>
                     </div>
                   ) : (
-                    <form onSubmit={submitFinalReview} className="mt-5 space-y-4 rounded-xl border border-emerald-200 bg-white p-4 sm:p-5">
+                    <form onSubmit={submitFinalReview} className="space-y-4 rounded-xl border border-emerald-200 bg-white p-4 sm:p-5">
                       <h3 className="font-semibold text-[#203a2d]">Final review</h3>
                       <div className="space-y-3"><RatingControl label="Overall rating" value={finalReview.overallRating} onChange={(value) => setFinalReview((current) => ({ ...current, overallRating: value }))} /><RatingControl label="Quality" value={finalReview.qualityRating} onChange={(value) => setFinalReview((current) => ({ ...current, qualityRating: value }))} /><RatingControl label="Communication" value={finalReview.communicationRating} onChange={(value) => setFinalReview((current) => ({ ...current, communicationRating: value }))} /></div>
                       <label className="block text-sm font-semibold text-[#42574a]">Written feedback<textarea required minLength={10} maxLength={4000} rows={4} value={finalReview.feedback} onChange={(event) => setFinalReview((current) => ({ ...current, feedback: event.target.value }))} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5 font-normal leading-6" placeholder="Share your final assessment (10–4000 characters)" /></label>
@@ -241,7 +269,7 @@ export default function ClientProjectPage() {
               {data.finalReview?.cycle === project.deliveryCycle && project.deliveryStatus !== "Approved and Handed Over" && (
                 <section className="rounded-2xl border border-[#d7dfd4] bg-white p-5 shadow-sm">
                   <h2 className="font-semibold text-[#203a2d]">Final review submitted</h2>
-                  <p className="mt-1 text-sm text-[#526458]">Overall {data.finalReview.overallRating}/5 · Quality {data.finalReview.qualityRating}/5 · Communication {data.finalReview.communicationRating}/5 · {data.finalReview.decision}</p>
+                  <p className="mt-1 text-sm font-medium text-[#526458]">Decision: {data.finalReview.decision}</p>
                   <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-[#526458]">{data.finalReview.feedback}</p>
                   {data.finalReview.revisionReason && <p className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800"><span className="font-semibold">Revision reason: </span>{data.finalReview.revisionReason}</p>}
                 </section>

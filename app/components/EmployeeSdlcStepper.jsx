@@ -9,20 +9,17 @@ const statusTone = {
 };
 
 export default function EmployeeSdlcStepper({ phases = [], progressPercent = 0, editable = false, onPhaseChange }) {
-  const completed = phases.filter((phase) => phase.status === "Completed").length;
-
   return (
     <div>
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div><h2 className="text-lg font-semibold text-[#203a2d]">SDLC progress</h2><p className="mt-1 text-sm text-[#718074]">{completed} of 7 phases completed</p></div>
-        <p className="text-2xl font-bold text-[#214b3a]">{progressPercent}%</p>
+        <h2 className="text-lg font-semibold text-[#203a2d]">SDLC progress</h2>
       </div>
-      <div className="mt-3"><ProgressBar value={progressPercent} label="Overall project progress" /></div>
+      <div className="mt-3"><ProgressBar value={progressPercent} label="Overall SDLC progress" /></div>
       {editable && <p className="mt-3 text-xs leading-5 text-[#718074]">Phase progress and notes are included when you submit this week’s check-in.</p>}
       <ol className="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
         {phases.map((phase, index) => (
           <li key={phase.name} className={`min-w-0 rounded-xl border p-3 transition duration-200 ${phase.status === "Completed" ? "border-[#cfe0ce] bg-[#f1f6ef]" : phase.status === "In Progress" ? "border-[#ecd6b6] bg-[#fffaf2]" : "border-[#e2e7dd] bg-white"}`}>
-            <div className="flex items-start justify-between gap-2"><span className={`grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold transition duration-200 ${phase.status === "Completed" ? "bg-[#527b5a] text-white" : "bg-white text-[#526458] ring-1 ring-[#dce3da]"}`}>{phase.status === "Completed" ? "✓" : index + 1}</span><span className="text-sm font-bold tabular-nums text-[#354a3c]">{phase.progressPercent}%</span></div>
+            <div className="flex items-start justify-between gap-2"><span className={`grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold transition duration-200 ${phase.status === "Completed" ? "bg-[#527b5a] text-white" : "bg-white text-[#526458] ring-1 ring-[#dce3da]"}`}>{phase.status === "Completed" ? "✓" : index + 1}</span>{editable && <span className="text-sm font-bold tabular-nums text-[#354a3c]">{phase.progressPercent}%</span>}</div>
             <h3 className="mt-3 min-h-10 text-sm font-semibold leading-5 text-[#354a3c]">{phase.name}</h3>
             <span className={`mt-2 inline-flex rounded-full px-2 py-1 text-[10px] font-semibold leading-4 ${statusTone[phase.status] || statusTone["Not Started"]}`}>{phase.status}</span>
             {phase.notes && <p className="mt-2 line-clamp-3 wrap-break-word text-xs leading-5 text-[#718074]">{phase.notes}</p>}

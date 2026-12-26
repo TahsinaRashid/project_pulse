@@ -7,7 +7,6 @@ import { Skeleton } from "../../components/UiEffects";
 import { HealthBadge, ProgressBar, SectionRow, StatChip, Reveal } from "../../components/DashboardPrimitives";
 
 const emptyProjects = [];
-const statusLabels = { ON_TRACK: "On track", AT_RISK: "At risk", CRITICAL: "Critical", COMPLETED: "Completed" };
 
 function formatDate(value) {
   if (!value) return "Not set";
@@ -22,10 +21,10 @@ function ProjectCard({ project }) {
   const projectUrl = `/dashboard/employee/projects/${project._id}`;
   return (
     <article className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-[#e2e7dd] transition duration-200 hover:-translate-y-0.5 hover:shadow-md sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><h3 className="text-xl font-semibold text-[#203a2d]">{project.name}</h3><p className="mt-1 text-sm leading-6 text-[#68756b]">{project.description || "No description provided."}</p></div><div className="flex flex-wrap items-center gap-2"><span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${project.status === "COMPLETED" ? "bg-[#eaf2e8] text-[#315d3b]" : project.status === "CRITICAL" ? "bg-[#f8e9e7] text-[#8b3e39]" : project.status === "AT_RISK" ? "bg-[#fbf0df] text-[#805a22]" : "bg-[#eaf2e8] text-[#315d3b]"}`}>{statusLabels[project.status] || "On track"}</span><HealthBadge score={project.healthScore} /></div></div>
+      <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><h3 className="text-xl font-semibold text-[#203a2d]">{project.name}</h3><p className="mt-1 text-sm leading-6 text-[#68756b]">{project.description || "No description provided."}</p></div><HealthBadge score={project.healthScore} status={project.status} /></div>
       {project.deliveryStatus === "Changes Requested" && <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">Changes requested: {project.deliveryFeedback || "Review the project notes and update the work."}</p>}
       {project.progressIsStale && <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">SDLC progress has not been updated recently.</p>}
-      <div className="mt-5 grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"><ProgressBar value={project.progressPercent} label="Overall project progress" large /><p className="text-sm text-[#526458] sm:pb-1">Deadline: {formatDate(project.endDate)}</p></div>
+      <div className="mt-5 grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"><ProgressBar value={project.progressPercent} label="Overall SDLC progress" large /><p className="text-sm text-[#526458] sm:pb-1">Deadline: {formatDate(project.endDate)}</p></div>
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#edf0e9] pt-4"><span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${project.checkInDone ? "bg-[#eaf2e8] text-[#315d3b]" : "bg-[#fbf0df] text-[#805a22]"}`}>{project.checkInDone ? "Check-in done" : "Check-in pending"}</span><Link href={projectUrl} className="inline-flex min-h-10 items-center justify-center rounded-lg bg-[#214b3a] px-4 py-2 text-sm font-semibold text-white hover:bg-[#18392c]">Open project</Link></div>
     </article>
   );

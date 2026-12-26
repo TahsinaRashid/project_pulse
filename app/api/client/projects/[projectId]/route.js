@@ -10,6 +10,8 @@ const { getAssignedClientProject } = require('../../../../../lib/client');
 const { computeHealth } = require('../../../../../lib/healthScore');
 const { ensureProjectPhases } = require('../../../../../lib/projectSdlc');
 const ProjectFinalReview = require('../../../../../models/ProjectFinalReview');
+const DeliveryPackage = require('../../../../../models/DeliveryPackage');
+const { decryptDeliverySecret } = require('../../../../../lib/deliveryEncryption');
 
 export async function GET(req, { params }) {
   try {
@@ -156,11 +158,27 @@ export async function GET(req, { params }) {
     ].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
 
     const finalReview = await ProjectFinalReview.findOne({ projectId: project._id }).sort({ cycle: -1 }).lean();
+    const savedDeliveryPackage = project.handedOverDeliveryPackageId
+      ? await DeliveryPackage.findById(project.handedOverDeliveryPackageId).lean()
+      : null;
+    const deliveryPackage = savedDeliveryPackage
+      && savedDeliveryPackage.projectId.toString() === project._id.toString()
+      ? {
+          githubUrl: savedDeliveryPackage.githubUrl,
+          liveUrl: savedDeliveryPackage.liveUrl,
+          loginUrlOrNote: savedDeliveryPackage.loginUrlOrNote || '',
+          adminUsername: decryptDeliverySecret(savedDeliveryPackage.encryptedAdminUsername),
+          adminPassword: decryptDeliverySecret(savedDeliveryPackage.encryptedAdminPassword),
+          deliveryNote: savedDeliveryPackage.deliveryNote,
+          submittedAt: savedDeliveryPackage.createdAt,
+        }
+      : null;
     const health = computeHealth({ project: { ...project, progressPercent: sdlc.progressPercent }, checkins, feedbacks, risks, finalReviews: finalReview ? [finalReview] : [] });
     const weekFeedback = feedbacks.find(
       (feedback) => new Date(feedback.weekStartDate).getTime() === weekStartDate.getTime()
     ) || null;
 
+    void timeline;
     return jsonResponse({
       project: {
         _id: project._id.toString(),
@@ -180,10 +198,13 @@ export async function GET(req, { params }) {
       weekStartDate: weekStartDate.toISOString(),
       weekFeedback,
       feedbackHistory: feedbacks,
-      timeline,
+      deliveryPackage,
     }, 200, { 'Cache-Control': 'no-store' });
   } catch (error) {
-    console.error('[client/project] Failed to load client project', error);
+    if (error.code === 'DELIVERY_ENCRYPTION_KEY_INVALID') {
+      return jsonResponse({ message: 'Delivery encryption is not configured. Set DELIVERY_ENCRYPTION_KEY to exactly 64 hexadecimal characters.' }, 500);
+    }
+    console.error('[client/project] Failed to load client project', error?.code || error?.name || 'Unknown error');
     return jsonResponse({ message: 'Unable to load this project right now.' }, 500);
   }
 }

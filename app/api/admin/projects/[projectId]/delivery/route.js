@@ -2,7 +2,10 @@ const { connect, ObjectId } = require('../../../../../../lib/db');
 const { requireUser, jsonResponse } = require('../../../../../../lib/auth');
 const Project = require('../../../../../../models/Project');
 const ProjectFinalReview = require('../../../../../../models/ProjectFinalReview');
+const DeliveryPackage = require('../../../../../../models/DeliveryPackage');
 const Activity = require('../../../../../../models/Activity');
+const { getDeliveryEncryptionKey, decryptDeliverySecret } = require('../../../../../../lib/deliveryEncryption');
+const { ensureProjectPhases } = require('../../../../../../lib/projectSdlc');
 const { z } = require('zod');
 
 const deliverySchema = z.object({
@@ -19,19 +22,38 @@ export async function GET(req, { params }) {
     await connect();
     const project = await Project.findById(projectId).lean();
     if (!project) return jsonResponse({ message: 'Project not found.' }, 404);
-    const reviews = await ProjectFinalReview.find({ projectId: project._id }).sort({ cycle: -1 }).lean();
+    const [reviews, savedDeliveryPackage, sdlc] = await Promise.all([
+      ProjectFinalReview.find({ projectId: project._id }).sort({ cycle: -1 }).lean(),
+      project.currentDeliveryPackageId
+        ? DeliveryPackage.findById(project.currentDeliveryPackageId).lean()
+        : DeliveryPackage.findOne({ projectId: project._id }).sort({ createdAt: -1, _id: -1 }).lean(),
+      ensureProjectPhases(project._id),
+    ]);
+    const encryptionKey = savedDeliveryPackage ? getDeliveryEncryptionKey() : null;
+    const deliveryPackage = savedDeliveryPackage ? {
+      githubUrl: savedDeliveryPackage.githubUrl,
+      liveUrl: savedDeliveryPackage.liveUrl,
+      loginUrlOrNote: savedDeliveryPackage.loginUrlOrNote || '',
+      adminUsername: decryptDeliverySecret(savedDeliveryPackage.encryptedAdminUsername, encryptionKey),
+      adminPassword: decryptDeliverySecret(savedDeliveryPackage.encryptedAdminPassword, encryptionKey),
+      deliveryNote: savedDeliveryPackage.deliveryNote,
+      submittedAt: savedDeliveryPackage.createdAt,
+    } : null;
     return jsonResponse({ project: {
       _id: project._id,
       name: project.name,
       deliveryStatus: project.deliveryStatus || 'In Progress',
-      deliveryNote: project.deliveryNote || '',
+      deliveryNote: deliveryPackage?.deliveryNote || project.deliveryNote || '',
       deliveryFeedback: project.deliveryFeedback || '',
       handoverMessage: project.handoverMessage || '',
       deliverySubmittedAt: project.deliverySubmittedAt || null,
-      progressPercent: project.progressPercent || 0,
-    }, reviews }, 200, { 'Cache-Control': 'no-store' });
+      progressPercent: sdlc.progressPercent,
+    }, deliveryPackage, reviews }, 200, { 'Cache-Control': 'no-store' });
   } catch (error) {
-    console.error('[admin/project-delivery] Failed to load delivery', error);
+    if (error.code === 'DELIVERY_ENCRYPTION_KEY_INVALID') {
+      return jsonResponse({ message: 'Delivery encryption is not configured. Set DELIVERY_ENCRYPTION_KEY to exactly 64 hexadecimal characters.' }, 500);
+    }
+    console.error('[admin/project-delivery] Failed to load delivery', error?.code || error?.name || 'Unknown error');
     return jsonResponse({ message: 'Unable to load project delivery right now.' }, 500);
   }
 }
@@ -65,6 +87,9 @@ export async function PATCH(req, { params }) {
     } else if (action === 'Approve and hand over') {
       if (currentStatus !== 'Submitted to Admin') return jsonResponse({ message: 'Only submitted deliveries can be approved.' }, 409);
       update = { deliveryStatus: 'Approved and Handed Over', handoverMessage: message, handedOverAt: now, updatedAt: now };
+      if (project.currentDeliveryPackageId) {
+        update.handedOverDeliveryPackageId = project.currentDeliveryPackageId;
+      }
       eventType = 'PROJECT_HANDED_OVER_TO_CLIENT';
       description = 'Project approved and handed over to the client.';
     } else {
@@ -77,7 +102,7 @@ export async function PATCH(req, { params }) {
     await Activity.create({ projectId: project._id, actorId: user._id, type: eventType, description, createdAt: now });
     return jsonResponse({ message: action === 'Approve and hand over' ? 'Project approved and handed over to the client.' : action === 'Request changes' ? 'Changes requested from the project team.' : 'Project reopened for revision.' }, 200);
   } catch (error) {
-    console.error('[admin/project-delivery] Failed to update delivery', error);
+    console.error('[admin/project-delivery] Failed to update delivery', error?.code || error?.name || 'Unknown error');
     return jsonResponse({ message: 'Unable to update project delivery right now.' }, 500);
   }
 }

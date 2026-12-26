@@ -5,16 +5,19 @@ const Project = require('../../../../../models/Project');
 const User = require('../../../../../models/User');
 const Activity = require('../../../../../models/Activity');
 const { z } = require('zod');
-const { isValidDate } = require('../../../../../lib/projectRequestValidation');
+const { isValidDate, quoteSchema } = require('../../../../../lib/projectRequestValidation');
+const { getPaymentCurrency, getQuoteValidityEnd, expireQuoteIfNeeded } = require('../../../../../lib/projectRequests');
 const { ensureProjectPhases } = require('../../../../../lib/projectSdlc');
 
+const optionalDate = z.string().optional().refine((value) => value === undefined || isValidDate(value), 'Date must be a valid YYYY-MM-DD value.');
 const actionSchema = z.object({
-  action: z.enum(['Under Review', 'Needs Clarification', 'Rejected', 'Accepted']).optional(),
+  action: z.enum(['Under Review', 'Needs Clarification', 'Rejected', 'Send Quote', 'Edit Quote', 'Withdraw Quote', 'Accepted', 'Cancel and refund']).optional(),
   responseMessage: z.string().trim().max(2000).optional().or(z.literal('')),
   adminNotes: z.string().trim().max(4000).optional(),
+  quote: quoteSchema.optional(),
   employeeIds: z.array(z.string().regex(/^[a-fA-F0-9]{24}$/)).max(100).optional(),
-  startDate: z.string().refine(isValidDate, 'Start date must be a valid date.').optional(),
-  endDate: z.string().refine(isValidDate, 'End date must be a valid date.').optional(),
+  startDate: optionalDate,
+  endDate: optionalDate,
 });
 
 export async function PATCH(req, { params }) {
@@ -27,22 +30,111 @@ export async function PATCH(req, { params }) {
     if (!parsed.success) return jsonResponse({ message: parsed.error.issues[0]?.message || 'Invalid action.' }, 400);
     const data = parsed.data;
     if (!data.action && data.adminNotes === undefined) return jsonResponse({ message: 'Choose an action or provide internal notes.' }, 400);
-    if (!data.action) {
-      await connect();
-      const request = await ProjectRequest.findById(requestId).lean();
-      if (!request) return jsonResponse({ message: 'Project request not found.' }, 404);
-      await ProjectRequest.findByIdAndUpdate(requestId, { adminNotes: data.adminNotes, updatedAt: new Date() });
-      return jsonResponse({ message: 'Internal notes saved.' }, 200);
-    }
     if (data.action === 'Needs Clarification' && !data.responseMessage?.trim()) return jsonResponse({ message: 'A clarification message is required.' }, 400);
     if (data.action === 'Rejected' && !data.responseMessage?.trim()) return jsonResponse({ message: 'A rejection reason is required.' }, 400);
     if (data.action === 'Accepted' && !data.startDate) return jsonResponse({ message: 'Choose a project start date.' }, 400);
-    if (data.startDate && data.endDate && new Date(data.endDate) < new Date(data.startDate)) return jsonResponse({ message: 'The project end date must be on or after its start date.' }, 400);
+    if (['Send Quote', 'Edit Quote'].includes(data.action) && !data.quote) return jsonResponse({ message: 'Complete the quote details.' }, 400);
+    if (data.startDate && data.endDate && data.endDate < data.startDate) return jsonResponse({ message: 'The project end date must be on or after its start date.' }, 400);
 
     await connect();
-    const request = await ProjectRequest.findById(requestId).lean();
+    let request = await ProjectRequest.findById(requestId).lean();
     if (!request) return jsonResponse({ message: 'Project request not found.' }, 404);
-    if (['Accepted', 'Rejected'].includes(request.status)) return jsonResponse({ message: 'This request has already been resolved.' }, 409);
+    if (!data.action) {
+      await ProjectRequest.findByIdAndUpdate(requestId, { adminNotes: data.adminNotes, updatedAt: new Date() });
+      return jsonResponse({ message: 'Internal notes saved.' }, 200);
+    }
+
+    request = await expireQuoteIfNeeded(request);
+    const now = new Date();
+    const appendHistory = async (type, description) => Activity.create({
+      projectRequestId: request._id,
+      actorId: user._id,
+      type,
+      visibility: 'ADMIN',
+      description,
+      createdAt: now,
+    });
+
+    if (['Accepted', 'Rejected', 'Refunded'].includes(request.status)) {
+      return jsonResponse({ message: 'This request has already been resolved.' }, 409);
+    }
+
+    if (['Send Quote', 'Edit Quote'].includes(data.action)) {
+      const allowedStatuses = ['Submitted', 'Under Review', 'Needs Clarification', 'Quote Declined', 'Quote Expired'];
+      if (data.action === 'Send Quote' && !allowedStatuses.includes(request.status)) {
+        return jsonResponse({ message: 'A quote cannot be sent for this request in its current status.' }, 409);
+      }
+      if (data.action === 'Edit Quote' && request.status !== 'Quote Sent') {
+        return jsonResponse({ message: 'A quote can only be edited while it is active.' }, 409);
+      }
+      const currency = getPaymentCurrency();
+      if (!/^[A-Z]{3}$/.test(currency)) return jsonResponse({ message: 'PAYMENT_CURRENCY must be a three-letter currency code.' }, 500);
+      const validityDate = data.quote.validityDate
+        ? getQuoteValidityEnd(data.quote.validityDate)
+        : getQuoteValidityEnd(new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
+      const quote = {
+        minPrice: data.quote.minPrice,
+        maxPrice: data.quote.maxPrice,
+        finalPrice: data.quote.finalPrice,
+        currency,
+        ...(data.quote.deliveryDays ? { deliveryDays: data.quote.deliveryDays } : {}),
+        ...(data.quote.expectedEndDate ? { expectedEndDate: new Date(`${data.quote.expectedEndDate}T00:00:00.000Z`) } : {}),
+        message: data.quote.message,
+        validityDate,
+        sentAt: now,
+        sentBy: user._id,
+      };
+      await ProjectRequest.findByIdAndUpdate(requestId, {
+        status: 'Quote Sent',
+        quote,
+        quoteWithdrawnAt: null,
+        quoteExpiredAt: null,
+        adminResponseMessage: '',
+        adminNotes: data.adminNotes ?? request.adminNotes ?? '',
+        updatedAt: now,
+      });
+      await appendHistory(
+        data.action === 'Edit Quote' ? 'PROJECT_REQUEST_QUOTE_EDITED' : 'PROJECT_REQUEST_QUOTE_SENT',
+        data.action === 'Edit Quote' ? 'The quote was edited.' : 'A quote was sent to the client.'
+      );
+      return jsonResponse({ message: data.action === 'Edit Quote' ? 'Quote updated.' : 'Quote sent to the client.' }, 200);
+    }
+
+    if (data.action === 'Withdraw Quote') {
+      if (request.status !== 'Quote Sent') return jsonResponse({ message: 'Only an active quote can be withdrawn.' }, 409);
+      await ProjectRequest.findByIdAndUpdate(requestId, {
+        status: 'Under Review',
+        quoteWithdrawnAt: now,
+        adminResponseMessage: data.responseMessage || 'The team withdrew this quote and will follow up with an update.',
+        adminNotes: data.adminNotes ?? request.adminNotes ?? '',
+        updatedAt: now,
+      });
+      await appendHistory('PROJECT_REQUEST_QUOTE_WITHDRAWN', 'The quote was withdrawn.');
+      return jsonResponse({ message: 'Quote withdrawn.' }, 200);
+    }
+
+    if (data.action === 'Cancel and refund') {
+      if (request.status !== 'Paid and Ready to Start' || request.convertedProject) {
+        return jsonResponse({ message: 'Only a paid request that has not started work can be cancelled and refunded.' }, 409);
+      }
+      await ProjectRequest.findByIdAndUpdate(requestId, {
+        status: 'Refunded',
+        adminResponseMessage: data.responseMessage || 'The request was cancelled and marked as refunded.',
+        adminNotes: data.adminNotes ?? request.adminNotes ?? '',
+        refundedAt: now,
+        updatedAt: now,
+      });
+      await appendHistory('PROJECT_REQUEST_REFUNDED', 'The paid request was cancelled and marked as refunded.');
+      return jsonResponse({ message: 'Request marked as refunded.' }, 200);
+    }
+
+    if (data.action === 'Accepted' && request.status !== 'Paid and Ready to Start') {
+      return jsonResponse({ message: 'A request can be converted to a project after payment is complete.' }, 409);
+    }
+    if (data.action === 'Accepted' && request.convertedProject) {
+      return jsonResponse({ message: 'This request has already been converted to a project.' }, 409);
+    }
+
     const employeeIds = data.employeeIds || [];
     if (data.action === 'Accepted') {
       const uniqueIds = [...new Set(employeeIds)];
@@ -51,6 +143,10 @@ export async function PATCH(req, { params }) {
       if (employees.length !== uniqueIds.length) return jsonResponse({ message: 'All assigned employees must be valid team members.' }, 400);
       const client = await User.findById(request.client).lean();
       if (!client || !['CLIENT', 'Client'].includes(client.role)) return jsonResponse({ message: 'The request client is no longer available.' }, 400);
+      const expectedDeadline = request.expectedDeadline ? new Date(request.expectedDeadline) : null;
+      const defaultEndDate = expectedDeadline && !Number.isNaN(expectedDeadline.getTime())
+        ? expectedDeadline.toISOString().slice(0, 10)
+        : data.startDate;
 
       const project = await Project.create({
         name: request.title,
@@ -58,7 +154,7 @@ export async function PATCH(req, { params }) {
         clientId: request.client,
         employeeIds: uniqueIds,
         startDate: new Date(`${data.startDate}T00:00:00.000Z`),
-        endDate: new Date(`${data.endDate || new Date(request.expectedDeadline).toISOString().slice(0, 10)}T00:00:00.000Z`),
+        endDate: new Date(`${data.endDate || defaultEndDate}T00:00:00.000Z`),
         status: 'ON_TRACK',
         deliveryStatus: 'In Progress',
         deliveryCycle: 1,
@@ -73,11 +169,22 @@ export async function PATCH(req, { params }) {
       await ProjectRequest.findByIdAndUpdate(requestId, {
         status: 'Accepted',
         adminNotes: data.adminNotes ?? request.adminNotes ?? '',
-        adminResponseMessage: data.responseMessage || 'Your project request has been accepted.',
+        adminResponseMessage: data.responseMessage || 'Your project request has been accepted and is ready to start.',
         convertedProject: project._id,
         updatedAt: now,
       });
-      await Activity.updateMany({ projectRequestId: request._id }, { $set: { projectId: project._id } });
+      await Activity.updateMany(
+        { projectRequestId: request._id, visibility: { $ne: 'ADMIN' } },
+        { $set: { projectId: project._id } }
+      );
+      await Activity.create({
+        projectRequestId: request._id,
+        actorId: request.client,
+        type: 'PROJECT_REQUEST_QUOTE_ACCEPTED',
+        visibility: 'ADMIN',
+        description: 'The client accepted the quote through payment.',
+        createdAt: now,
+      });
       await Activity.create({
         projectId: project._id,
         projectRequestId: request._id,
@@ -97,7 +204,14 @@ export async function PATCH(req, { params }) {
       return jsonResponse({ message: 'Request accepted and project created.', projectId: project._id.toString() }, 200);
     }
 
-    const now = new Date();
+    const allowedActions = {
+      'Under Review': ['Submitted', 'Needs Clarification', 'Quote Declined', 'Quote Expired'],
+      'Needs Clarification': ['Submitted', 'Under Review'],
+      Rejected: ['Submitted', 'Under Review', 'Needs Clarification', 'Quote Sent', 'Quote Declined', 'Quote Expired'],
+    };
+    if (!allowedActions[data.action]?.includes(request.status)) {
+      return jsonResponse({ message: 'This action is not available for the request in its current status.' }, 409);
+    }
     const nextStatus = data.action;
     await ProjectRequest.findByIdAndUpdate(requestId, {
       status: nextStatus,
@@ -106,7 +220,6 @@ export async function PATCH(req, { params }) {
       updatedAt: now,
     });
     await Activity.create({
-      ...(request.convertedProject ? { projectId: request.convertedProject } : {}),
       projectRequestId: request._id,
       actorId: user._id,
       type: 'PROJECT_REQUEST_STATUS_CHANGED',

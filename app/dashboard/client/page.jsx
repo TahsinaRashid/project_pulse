@@ -8,19 +8,6 @@ import ProjectRequests from "./ProjectRequests";
 import { Skeleton } from "../../components/UiEffects";
 import { HealthBadge, ProgressBar, SectionRow, StepperPlain, Reveal } from "../../components/DashboardPrimitives";
 
-const statusStyles = {
-  ON_TRACK: "bg-emerald-100 text-emerald-800",
-  AT_RISK: "bg-amber-100 text-amber-800",
-  CRITICAL: "bg-rose-100 text-rose-800",
-  COMPLETED: "bg-sky-100 text-sky-800",
-};
-const statusLabels = {
-  ON_TRACK: "On Track",
-  AT_RISK: "At Risk",
-  CRITICAL: "Critical",
-  COMPLETED: "Completed",
-};
-
 function formatDate(value) {
   if (!value) return "Not set";
   const date = new Date(value);
@@ -40,15 +27,14 @@ function DashboardSkeleton() {
 }
 
 function ProjectCard({ project }) {
-  const status = statusLabels[project.status] ? project.status : "AT_RISK";
   const reviewDue = project.deliveryStatus === "Approved and Handed Over" && project.finalReview?.cycle !== project.deliveryCycle;
   return (
     <article className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-[#e2e7dd] transition duration-200 hover:-translate-y-0.5 hover:shadow-md sm:p-7">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0"><h3 className="text-xl font-semibold text-[#203a2d] sm:text-2xl">{project.name}</h3><p className="mt-2 max-w-3xl text-sm leading-6 text-[#68756b]">{project.description || "Your team is getting this project ready."}</p></div>
-        <HealthBadge score={project.healthScore} />
+        <HealthBadge score={project.healthScore} status={project.status} friendly />
       </div>
-      <div className="mt-6 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"><ProgressBar value={project.progressPercent} label="Project progress" large /><p className="text-sm font-medium text-[#526458] sm:pb-1">Expected finish: {formatDate(project.endDate)}</p></div>
+      <div className="mt-6 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"><ProgressBar value={project.progressPercent} label="Overall SDLC progress" large /><p className="text-sm font-medium text-[#526458] sm:pb-1">Expected finish: {formatDate(project.endDate)}</p></div>
       <StepperPlain phases={project.phases || []} progressPercent={project.progressPercent || 0} />
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#edf0e9] pt-4">
         <span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${project.deliveryStatus === "Client Accepted" ? "bg-[#eaf2e8] text-[#315d3b]" : "bg-[#f3f5ef] text-[#526458]"}`}>{project.deliveryStatus === "Approved and Handed Over" ? "Delivered for your review" : project.deliveryStatus === "Client Accepted" ? "Accepted" : project.deliveryStatus === "Revision Requested by Client" ? "Revision requested" : "In progress"}</span>

@@ -60,7 +60,7 @@ export function StepperPlain({ phases = [], progressPercent = 0 }) {
 
   return (
     <div className="mt-5">
-      <p className="text-sm font-semibold text-[#354a3c]">{completed} of 7 steps are done. {completed === 7 ? "Your project is ready for its next step." : `Right now we are ${currentName.toLowerCase()}.`}</p>
+      <p className="text-sm font-semibold text-[#354a3c]">{completed === 7 ? "Your project is ready for its next step." : `Right now we are ${currentName.toLowerCase()}.`}</p>
       <ol className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
         {phases.map((phase, index) => {
           const label = plainStepNames[phase.name] || "Project step";
@@ -77,14 +77,24 @@ export function StepperPlain({ phases = [], progressPercent = 0 }) {
   );
 }
 
-export function HealthBadge({ score }) {
+export function HealthBadge({ score, status, friendly = false }) {
   const value = Math.max(0, Math.min(100, Number(score) || 0));
-  const state = value >= 80
+  const state = status === "COMPLETED"
+    ? { label: "Completed", tone: "bg-sky-100 text-sky-800", dot: "bg-sky-600" }
+    : value >= 80
     ? { label: "On track", tone: "bg-[#eaf2e8] text-[#315d3b]", dot: "bg-[#4b8b5a]" }
     : value >= 60
-      ? { label: "Needs a little attention", tone: "bg-[#fbf0df] text-[#805a22]", dot: "bg-[#d09134]" }
-      : { label: "Delayed", tone: "bg-[#f8e9e7] text-[#8b3e39]", dot: "bg-[#c65b53]" };
-  return <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold ${state.tone}`}><span className={`size-2 rounded-full ${state.dot}`} />{state.label}<span className="font-medium opacity-80">· {value}/100</span></span>;
+      ? { label: "At risk", friendlyLabel: "Needs a little attention", tone: "bg-[#fbf0df] text-[#805a22]", dot: "bg-[#d09134]" }
+      : { label: "Critical", friendlyLabel: "Delayed", tone: "bg-[#f8e9e7] text-[#8b3e39]", dot: "bg-[#c65b53]" };
+  return <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold ${state.tone}`}><span className={`size-2 rounded-full ${state.dot}`} />{friendly ? state.friendlyLabel || state.label : state.label}</span>;
+}
+
+export function activityDescriptionForDisplay(activity) {
+  if (activity.type === "SDLC_PHASE_UPDATED") return "A project step was updated.";
+  return (activity.description || "")
+    .replace(/\s*\(\s*\d+(?:\.\d+)?\s*\/\s*(?:5|100)(?:\s+[^)]*)?\s*\)/gi, "")
+    .replace(/\b\d+(?:\.\d+)?\s*\/\s*(?:5|100)\b/gi, "")
+    .trim();
 }
 
 export function StatChip({ label, value, note, tone = "green" }) {

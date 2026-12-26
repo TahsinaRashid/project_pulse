@@ -95,16 +95,6 @@ export function Toast({ message, onDismiss }) {
   return <div role="status" className={`toast-message mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 ${leaving ? "toast-leave" : ""}`}>{message}</div>;
 }
 
-export function HealthBar({ value = 0 }) {
-  const score = Math.max(0, Math.min(100, Number(value) || 0));
-  const tone = score >= 80 ? "green" : score >= 60 ? "amber" : "rose";
-  return (
-    <div className="health-track" role="progressbar" aria-label="Project health" aria-valuemin={0} aria-valuemax={100} aria-valuenow={score}>
-      <div className="health-fill" data-tone={tone} style={{ width: `${score}%` }} />
-    </div>
-  );
-}
-
 export function CountUp({ value, duration = 900, className = "", minimumDigits = 1 }) {
   const elementRef = useRef(null);
   const [count, setCount] = useState(0);

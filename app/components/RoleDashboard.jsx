@@ -3,13 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Skeleton } from "./UiEffects";
-
-const statusStyles = {
-  ON_TRACK: "bg-emerald-100 text-emerald-700",
-  AT_RISK: "bg-amber-100 text-amber-700",
-  CRITICAL: "bg-rose-100 text-rose-700",
-  COMPLETED: "bg-sky-100 text-sky-700",
-};
+import { activityDescriptionForDisplay, HealthBadge } from "./DashboardPrimitives";
 
 function formatDate(value) {
   if (!value) return "—";
@@ -69,11 +63,11 @@ export default function HomePage() {
   const stats = dashboard?.stats || {};
   const projectNames = Object.fromEntries(projects.map((project) => [project._id, project.name]));
   const role = user?.role;
-  const roleMetric = role === "CLIENT"
-    ? { label: "Client rating", value: stats.averageClientRating == null ? "—" : `${stats.averageClientRating} / 5` }
-    : role === "EMPLOYEE"
-      ? { label: "Team check-ins", value: stats.checkInCount ?? 0 }
-      : { label: "Open risks", value: stats.openRisks ?? 0 };
+  const roleMetric = role === "EMPLOYEE"
+    ? { label: "Team check-ins", value: stats.checkInCount ?? 0 }
+    : role === "ADMIN"
+      ? { label: "Open risks", value: stats.openRisks ?? 0 }
+      : null;
 
   const handleLogout = () => {
     fetch("/api/auth/logout", { method: "POST" })
@@ -133,7 +127,7 @@ export default function HomePage() {
           </div>
         )}
 
-        <section className="mb-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <section className="mb-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
             <p className="text-sm text-slate-500">{role === "ADMIN" ? "Total projects" : "Assigned projects"}</p>
             <div className="mt-4 text-3xl font-bold">{stats.totalProjects ?? 0}</div>
@@ -144,23 +138,17 @@ export default function HomePage() {
             <div className="mt-4 text-3xl font-bold text-amber-600">{stats.atRiskProjects ?? 0}</div>
             <p className="mt-2 text-xs text-slate-500">At-risk or critical status</p>
           </div>
-          <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
-            <p className="text-sm text-slate-500">Average health</p>
-            <div className="mt-4 text-3xl font-bold text-emerald-600">{stats.averageHealthScore ?? 0}%</div>
-            <p className="mt-2 text-xs text-slate-500">Across visible projects</p>
-          </div>
-          <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+          {roleMetric && <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
             <p className="text-sm text-slate-500">{roleMetric.label}</p>
             <div className="mt-4 text-3xl font-bold text-slate-800">{roleMetric.value}</div>
-            <p className="mt-2 text-xs text-slate-500">{role === "CLIENT" ? `${stats.flaggedFeedback ?? 0} flagged updates` : role === "EMPLOYEE" ? `Average confidence ${stats.averageConfidence ?? "—"} / 5` : "Across your projects"}</p>
-          </div>
+          </div>}
         </section>
 
         <section className="grid gap-6 lg:grid-cols-[1.5fr_0.9fr]">
           <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-xl font-semibold">Projects</h2>
-              <span className="text-sm text-slate-500">Live health scores</span>
+              <span className="text-sm text-slate-500">Project status</span>
             </div>
 
             <div className="space-y-4">
@@ -174,16 +162,10 @@ export default function HomePage() {
                         <h3 className="text-lg font-semibold">{project.name}</h3>
                         <p className="text-sm text-slate-500">{project.description || "No description provided"}</p>
                       </div>
-                      <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[project.status] || "bg-slate-100 text-slate-600"}`}>
-                        {project.status || "ON_TRACK"}
-                      </span>
+                      <HealthBadge score={project.healthScore} status={project.status} friendly={role === "CLIENT"} />
                     </div>
 
-                    <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                      <div>
-                        <p className="text-xs uppercase tracking-wide text-slate-400">Health score</p>
-                        <p className="mt-1 text-2xl font-bold">{project.healthScore ?? 100}%</p>
-                      </div>
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
                       <div>
                         <p className="text-xs uppercase tracking-wide text-slate-400">Start</p>
                         <p className="mt-1 text-sm font-medium">{formatDate(project.startDate)}</p>
@@ -212,7 +194,7 @@ export default function HomePage() {
                 activities.slice(0, 8).map((activity) => (
                   <div key={activity._id} className="rounded-xl bg-slate-50 p-3">
                     <p className="text-sm font-medium text-slate-700">{activity.type}</p>
-                    <p className="mt-1 text-sm text-slate-500">{activity.description}</p>
+                    <p className="mt-1 text-sm text-slate-500">{activityDescriptionForDisplay(activity)}</p>
                     <p className="mt-2 text-xs text-slate-400">{formatDate(activity.createdAt)}</p>
                   </div>
                 ))
@@ -251,7 +233,6 @@ export default function HomePage() {
                 <article key={checkin._id} className="border-l-2 border-emerald-400 pl-3">
                   <p className="text-sm font-semibold text-slate-800">{projectNames[String(checkin.projectId)] || "Project"}</p>
                   <p className="mt-1 line-clamp-2 text-xs text-slate-500">{checkin.progressSummary || "Progress update submitted"}</p>
-                  <p className="mt-1 text-xs text-slate-400">{checkin.completionPercentage ?? 0}% complete · confidence {checkin.confidenceLevel ?? "—"}/5</p>
                 </article>
               ))}
             </div>
@@ -260,7 +241,6 @@ export default function HomePage() {
           <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
             <div className="mb-4 flex items-center justify-between gap-2">
               <h2 className="text-lg font-semibold">Client feedback</h2>
-              <span className="text-xs text-slate-500">Average {stats.averageClientRating ?? "—"}/5</span>
             </div>
             <div className="space-y-3">
               {feedback.length === 0 ? (
@@ -269,7 +249,7 @@ export default function HomePage() {
                 <article key={item._id} className={`border-l-2 pl-3 ${item.issueFlagged ? "border-rose-400" : "border-sky-400"}`}>
                   <p className="text-sm font-semibold text-slate-800">{projectNames[String(item.projectId)] || "Project"}</p>
                   <p className="mt-1 line-clamp-2 text-xs text-slate-500">{item.comments || "Feedback submitted"}</p>
-                  <p className="mt-1 text-xs text-slate-400">Satisfaction {item.satisfactionRating ?? "—"}/5{item.issueFlagged ? " · issue flagged" : ""}</p>
+                  {item.issueFlagged && <p className="mt-1 text-xs font-medium text-rose-700">Issue flagged</p>}
                 </article>
               ))}
             </div>
