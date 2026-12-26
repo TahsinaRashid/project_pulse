@@ -86,7 +86,7 @@ export async function POST(req) {
 
     if (parsed.data.clientId) {
       const client = await User.findById(parsed.data.clientId).lean();
-      if (!client || client.role !== 'CLIENT') {
+      if (!client || String(client.role).toUpperCase() !== 'CLIENT') {
         return jsonResponse({ message: 'Please assign a valid client.' }, 400);
       }
     }
@@ -149,7 +149,7 @@ export async function PUT(req) {
 
     if (parsed.data.clientId) {
       const client = await User.findById(parsed.data.clientId).lean();
-      if (!client || client.role !== 'CLIENT') {
+      if (!client || String(client.role).toUpperCase() !== 'CLIENT') {
         return jsonResponse({ message: 'Please assign a valid client.' }, 400);
       }
     }

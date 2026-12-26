@@ -10,12 +10,6 @@ const roleDestinations = {
   CLIENT: '/dashboard/client',
 };
 
-const roleOptions = [
-  { value: 'ADMIN', label: 'Admin' },
-  { value: 'EMPLOYEE', label: 'Employee' },
-  { value: 'CLIENT', label: 'Client' },
-];
-
 function BrandMark() {
   return (
     <span className="grid size-9 grid-cols-3 items-center gap-0.5 rounded-lg bg-[#214b3a] px-2" aria-hidden="true">
@@ -118,7 +112,6 @@ export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success] = useState(() => {
@@ -149,17 +142,11 @@ export default function LoginPage() {
     setLoading(true);
     setError('');
 
-    if (!role) {
-      setError('Role is required.');
-      setLoading(false);
-      return;
-    }
-
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, role }),
+        body: JSON.stringify({ email, password }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -224,22 +211,6 @@ export default function LoginPage() {
                 aria-invalid={Boolean(error)}
                 aria-describedby={error ? 'login-error' : undefined}
               />
-            </div>
-
-            <div>
-              <label htmlFor="role" className="mb-2 block text-sm font-semibold text-[#34483a]">Role</label>
-              <select
-                id="role"
-                required
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-                className="min-h-12 w-full rounded-lg border border-[#d6ded3] bg-[#fbfcf9] px-3.5 text-sm text-[#20342b] outline-none transition focus:border-[#56805d] focus:bg-white focus:ring-2 focus:ring-[#a9c9ac]/40"
-              >
-                <option value="">Select your role</option>
-                {roleOptions.map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
             </div>
 
             {error && <p id="login-error" role="alert" className="inline-error rounded-lg border border-[#e8b9a2] bg-[#fff5ef] px-3.5 py-3 text-sm font-medium text-[#8b3f2c]">{error}</p>}

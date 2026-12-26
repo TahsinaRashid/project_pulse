@@ -1,44 +1,48 @@
 const { connect } = require('../../../../lib/db');
 const User = require('../../../../models/User');
 const { verifyPassword, signToken, jsonResponse, sessionCookie } = require('../../../../lib/auth');
+const { isLoginRateLimited, recordFailedLogin, getClientIp } = require('../../../../lib/loginRateLimit');
 const { z } = require('zod');
 
 const bodySchema = z.object({
   email: z.string().trim().email('Enter a valid email address.'),
   password: z.string().min(1, 'Password is required.'),
-  role: z.enum(['ADMIN', 'EMPLOYEE', 'CLIENT'], { message: 'Please select a valid role.' }),
-});
+}).strip();
+
+const invalidCredentials = () => jsonResponse({ message: 'Invalid email or password' }, 401);
 
 export async function POST(req) {
+  const ip = getClientIp(req);
   let json;
   try {
     json = await req.json();
   } catch {
-    return jsonResponse({ message: 'Enter a valid email and password.' }, 400);
+    try {
+      if (!(await isLoginRateLimited('', ip))) await recordFailedLogin('', ip);
+    } catch (error) {
+      console.error('[auth/login] Rate limit check failed', error?.code || error?.name || 'Unknown error');
+      return jsonResponse({ message: 'Unable to sign in right now. Please try again.' }, 500);
+    }
+    return invalidCredentials();
   }
 
-  const parsed = bodySchema.safeParse(json);
-  if (!parsed.success) {
-    const issueMessage = parsed.error.issues[0]?.message || 'Enter a valid email and password.';
-    return jsonResponse({ message: issueMessage }, 400);
-  }
-
+  const email = typeof json?.email === 'string' ? json.email.trim().toLowerCase() : '';
   try {
-    const { email, password, role } = parsed.data;
+    if (await isLoginRateLimited(email, ip)) return invalidCredentials();
+    const parsed = bodySchema.safeParse(json);
+    if (!parsed.success) {
+      await recordFailedLogin(email, ip);
+      return invalidCredentials();
+    }
+
+    const { password } = parsed.data;
     await connect();
-    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedEmail = parsed.data.email.trim().toLowerCase();
     const user = await User.findOne({ email: normalizedEmail }).lean();
-    if (!user) {
-      return jsonResponse({ message: 'Invalid email or password.' }, 401);
-    }
-
-    const ok = await verifyPassword(password, user.passwordHash);
-    if (!ok) {
-      return jsonResponse({ message: 'Invalid email or password.' }, 401);
-    }
-
-    if (String(user.role).toUpperCase() !== role) {
-      return jsonResponse({ message: 'The selected role does not match this account.' }, 401);
+    const ok = user ? await verifyPassword(password, user.passwordHash) : false;
+    if (!user || !ok) {
+      await recordFailedLogin(normalizedEmail, ip);
+      return invalidCredentials();
     }
 
     const token = signToken({ userId: user._id.toString(), role: user.role });
@@ -48,7 +52,7 @@ export async function POST(req) {
       { 'Set-Cookie': sessionCookie(token), 'Cache-Control': 'no-store' }
     );
   } catch (err) {
-    console.error('[auth/login] Authentication request failed', err);
+    console.error('[auth/login] Authentication request failed', err?.code || err?.name || 'Unknown error');
     return jsonResponse({ message: 'Unable to sign in right now. Please try again.' }, 500);
   }
 }

@@ -1,5 +1,16 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
 
+## Accounts
+
+The seed script creates or updates the Admin and two Employee accounts using `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_EMPLOYEE1_EMAIL`, `SEED_EMPLOYEE2_EMAIL`, and `SEED_EMPLOYEE_PASSWORD` from `.env.local`. Run it with `node --env-file=.env.local scripts/seed.js`. Clients sign up themselves and always receive the Client role.
+
+To invalidate the demo clients' existing passwords without displaying replacements, run `node --env-file=.env.local scripts/seed.js --reset-demo-clients`.
+
+Deployment checklist:
+- Use strong, unique seed passwords.
+- Set a new, long, random `JWT_SECRET` for each deployment environment.
+- Never commit `.env.local`.
+
 ## Getting Started
 
 First, run the development server:

@@ -10,12 +10,6 @@ const roleDestinations = {
   CLIENT: '/dashboard/client',
 };
 
-const roleOptions = [
-  { value: 'ADMIN', label: 'Admin' },
-  { value: 'EMPLOYEE', label: 'Employee' },
-  { value: 'CLIENT', label: 'Client' },
-];
-
 function BrandMark() {
   return (
     <span className="grid size-9 grid-cols-3 items-center gap-0.5 rounded-lg bg-[#214b3a] px-2" aria-hidden="true">
@@ -121,7 +115,6 @@ export default function SignupPage() {
     email: '',
     password: '',
     confirmPassword: '',
-    role: '',
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -171,23 +164,23 @@ export default function SignupPage() {
       return;
     }
 
+    if (form.password.length < 8) {
+      setError('Password must be at least 8 characters.');
+      setLoading(false);
+      return;
+    }
+
     if (form.password !== form.confirmPassword) {
       setError('Passwords do not match.');
       setLoading(false);
       return;
     }
 
-    if (!form.role) {
-      setError('Role is required.');
-      setLoading(false);
-      return;
-    }
-
     try {
-      const res = await fetch('/api/auth/register', {
+      const res = await fetch('/api/auth/signup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+        body: JSON.stringify({ name: form.name, email: form.email, password: form.password }),
       });
 
       const data = await res.json();
@@ -253,6 +246,7 @@ export default function SignupPage() {
                   value={form.password}
                   onChange={handleChange}
                   required
+                  minLength={8}
                   className="min-h-12 w-full rounded-lg border border-[#d6ded3] bg-[#fbfcf9] px-3.5 text-sm text-[#20342b] outline-none transition placeholder:text-[#98a097] focus:border-[#56805d] focus:bg-white focus:ring-2 focus:ring-[#a9c9ac]/40"
                   placeholder="Create a password"
                 />
@@ -271,23 +265,6 @@ export default function SignupPage() {
                   placeholder="Confirm password"
                 />
               </div>
-            </div>
-
-            <div>
-              <label htmlFor="role" className="mb-2 block text-sm font-semibold text-[#34483a]">Role</label>
-              <select
-                id="role"
-                name="role"
-                value={form.role}
-                onChange={handleChange}
-                required
-                className="min-h-12 w-full rounded-lg border border-[#d6ded3] bg-[#fbfcf9] px-3.5 text-sm text-[#20342b] outline-none transition focus:border-[#56805d] focus:bg-white focus:ring-2 focus:ring-[#a9c9ac]/40"
-              >
-                <option value="">Select your role</option>
-                {roleOptions.map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
             </div>
 
             {error && <p id="signup-error" role="alert" className="inline-error rounded-lg border border-[#e8b9a2] bg-[#fff5ef] px-3.5 py-3 text-sm font-medium text-[#8b3f2c]">{error}</p>}

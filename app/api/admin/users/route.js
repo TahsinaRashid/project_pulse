@@ -13,7 +13,7 @@ export async function GET(req) {
     return jsonResponse(
       {
         user: { id: user._id.toString(), name: user.name, role: user.role },
-        clients: users.filter((entry) => entry.role === 'CLIENT'),
+        clients: users.filter((entry) => String(entry.role).toUpperCase() === 'CLIENT'),
         employees: users.filter((entry) => entry.role === 'EMPLOYEE'),
       },
       200,
