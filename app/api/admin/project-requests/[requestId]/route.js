@@ -4,10 +4,13 @@ const ProjectRequest = require('../../../../../models/ProjectRequest');
 const Project = require('../../../../../models/Project');
 const User = require('../../../../../models/User');
 const Activity = require('../../../../../models/Activity');
+const Payment = require('../../../../../models/Payment');
 const { z } = require('zod');
 const { isValidDate, quoteSchema } = require('../../../../../lib/projectRequestValidation');
 const { getPaymentCurrency, getQuoteValidityEnd, expireQuoteIfNeeded } = require('../../../../../lib/projectRequests');
 const { ensureProjectPhases } = require('../../../../../lib/projectSdlc');
+const { createRefundTransactionId, submitGatewayRefund } = require('../../../../../lib/paymentProcessing');
+const { DELIVERY_STATUS } = require('../../../../../lib/deliveryStatus');
 
 const optionalDate = z.string().optional().refine((value) => value === undefined || isValidDate(value), 'Date must be a valid YYYY-MM-DD value.');
 const actionSchema = z.object({
@@ -46,6 +49,10 @@ export async function PATCH(req, { params }) {
 
     request = await expireQuoteIfNeeded(request);
     const now = new Date();
+    if (['Send Quote', 'Edit Quote', 'Withdraw Quote', 'Rejected', 'Under Review'].includes(data.action)
+      && await Payment.findOne({ request: request._id, status: 'Pending' }).lean()) {
+      return jsonResponse({ message: 'A payment session is active. Wait for the client to finish or cancel it before changing this request.' }, 409);
+    }
     const appendHistory = async (type, description) => Activity.create({
       projectRequestId: request._id,
       actorId: user._id,
@@ -117,19 +124,51 @@ export async function PATCH(req, { params }) {
       if (request.status !== 'Paid and Ready to Start' || request.convertedProject) {
         return jsonResponse({ message: 'Only a paid request that has not started work can be cancelled and refunded.' }, 409);
       }
+      const payment = await Payment.findOne({ request: request._id, status: 'Paid' }).sort({ paidAt: -1 }).lean();
+      if (!payment) return jsonResponse({ message: 'The validated payment record could not be found.' }, 409);
+      const refundTranId = createRefundTransactionId();
+      const pending = await Payment.updateOne(
+        { _id: payment._id, status: 'Paid' },
+        { $set: { status: 'Refund Pending', refundTranId, updatedAt: now } }
+      );
+      if (!pending.matchedCount) return jsonResponse({ message: 'The payment status changed. Refresh and try again.' }, 409);
+
+      const refundCompleted = await submitGatewayRefund({ ...payment, refundTranId });
+      if (refundCompleted) {
+        const refundUpdate = await Payment.updateOne(
+          { _id: payment._id, status: 'Refund Pending' },
+          { $set: { status: 'Refunded', refundedAt: new Date(), updatedAt: new Date() } }
+        );
+        if (!refundUpdate.matchedCount) {
+          return jsonResponse({ message: 'The refund was submitted, but its status could not be finalized. Check Payments and the merchant panel.' }, 409);
+        }
+        await ProjectRequest.findByIdAndUpdate(requestId, {
+          status: 'Refunded',
+          adminResponseMessage: 'Your refund has been completed.',
+          adminNotes: data.adminNotes ?? request.adminNotes ?? '',
+          refundedAt: new Date(),
+          updatedAt: new Date(),
+        });
+        await appendHistory('PROJECT_REQUEST_REFUNDED', 'The refund was confirmed by SSLCommerz.');
+        return jsonResponse({ message: 'Refund completed and the request was marked as refunded.' }, 200);
+      }
+
       await ProjectRequest.findByIdAndUpdate(requestId, {
-        status: 'Refunded',
-        adminResponseMessage: data.responseMessage || 'The request was cancelled and marked as refunded.',
+        adminResponseMessage: 'Your refund is pending completion by the payment provider.',
         adminNotes: data.adminNotes ?? request.adminNotes ?? '',
-        refundedAt: now,
         updatedAt: now,
       });
-      await appendHistory('PROJECT_REQUEST_REFUNDED', 'The paid request was cancelled and marked as refunded.');
-      return jsonResponse({ message: 'Request marked as refunded.' }, 200);
+      await appendHistory('PROJECT_REQUEST_REFUND_PENDING', 'The refund is pending completion from the SSLCommerz merchant panel.');
+      return jsonResponse({
+        message: 'Refund pending. Finish or confirm it from the SSLCommerz merchant panel, then mark it refunded in Payments.',
+      }, 200);
     }
 
     if (data.action === 'Accepted' && request.status !== 'Paid and Ready to Start') {
       return jsonResponse({ message: 'A request can be converted to a project after payment is complete.' }, 409);
+    }
+    if (data.action === 'Accepted' && !await Payment.findOne({ request: request._id, status: 'Paid' }).lean()) {
+      return jsonResponse({ message: 'A validated payment record is required before creating a project.' }, 409);
     }
     if (data.action === 'Accepted' && request.convertedProject) {
       return jsonResponse({ message: 'This request has already been converted to a project.' }, 409);
@@ -156,7 +195,7 @@ export async function PATCH(req, { params }) {
         startDate: new Date(`${data.startDate}T00:00:00.000Z`),
         endDate: new Date(`${data.endDate || defaultEndDate}T00:00:00.000Z`),
         status: 'ON_TRACK',
-        deliveryStatus: 'In Progress',
+        deliveryStatus: DELIVERY_STATUS.IN_PROGRESS,
         deliveryCycle: 1,
         deliveryNote: '',
         deliveryFeedback: '',
@@ -173,6 +212,10 @@ export async function PATCH(req, { params }) {
         convertedProject: project._id,
         updatedAt: now,
       });
+      await Payment.updateMany(
+        { request: request._id },
+        { $set: { project: project._id, updatedAt: now } }
+      );
       await Activity.updateMany(
         { projectRequestId: request._id, visibility: { $ne: 'ADMIN' } },
         { $set: { projectId: project._id } }

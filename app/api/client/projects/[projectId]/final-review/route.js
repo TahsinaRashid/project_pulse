@@ -1,9 +1,9 @@
 const { connect, getCollection, ObjectId } = require('../../../../../../lib/db');
 const { requireUser, jsonResponse } = require('../../../../../../lib/auth');
 const { getAssignedClientProject } = require('../../../../../../lib/client');
-const { recordActivity, recalculateProjectHealth } = require('../../../../../../lib/employee');
-const ProjectFinalReview = require('../../../../../../models/ProjectFinalReview');
+const { recalculateProjectHealth } = require('../../../../../../lib/employee');
 const Project = require('../../../../../../models/Project');
+const ProjectFinalReview = require('../../../../../../models/ProjectFinalReview');
 const { z } = require('zod');
 
 const reviewSchema = z.object({
@@ -11,7 +11,7 @@ const reviewSchema = z.object({
   qualityRating: z.number().int().min(1).max(5),
   communicationRating: z.number().int().min(1).max(5),
   feedback: z.string().trim().min(10).max(4000),
-  decision: z.enum(['Accept the project', 'Request revision']),
+  decision: z.enum(['Accept project', 'Accept the project', 'Request revision']),
   revisionReason: z.string().trim().max(2000).optional().or(z.literal('')),
 }).superRefine((value, context) => {
   if (value.decision === 'Request revision' && !value.revisionReason?.trim()) {
@@ -25,16 +25,18 @@ export async function POST(req, { params }) {
     if (response) return response;
     const { projectId } = await params;
     if (!ObjectId.isValid(projectId)) return jsonResponse({ message: 'Invalid project ID.' }, 400);
-    let body;
-    try { body = await req.json(); } catch { return jsonResponse({ message: 'Request body must be valid JSON.' }, 400); }
-    const parsed = reviewSchema.safeParse(body);
-    if (!parsed.success) return jsonResponse({ message: parsed.error.issues[0]?.message || 'Invalid final review.' }, 400);
 
     await connect();
     const access = await getAssignedClientProject(projectId, user._id);
     if (!access.project) return jsonResponse({ message: access.message }, access.status);
     const project = access.project;
-    if (project.deliveryStatus !== 'Approved and Handed Over') return jsonResponse({ message: 'This project is not awaiting a final review.' }, 409);
+    if (Project.normalizeDeliveryStatus(project.deliveryStatus) !== Project.DELIVERY_STATUS.HANDED_OVER) return jsonResponse({ message: 'This project is not awaiting a final review.' }, 409);
+
+    let body;
+    try { body = await req.json(); } catch { return jsonResponse({ message: 'Request body must be valid JSON.' }, 400); }
+    const parsed = reviewSchema.safeParse(body);
+    if (!parsed.success) return jsonResponse({ message: parsed.error.issues[0]?.message || 'Invalid final review.' }, 400);
+
     const reviewCollection = await getCollection('projectFinalReviews');
     await reviewCollection.createIndex({ projectId: 1, cycle: 1 }, { unique: true, name: 'one_final_review_per_project_delivery_cycle' });
     const cycle = Number(project.deliveryCycle || 1);
@@ -42,29 +44,65 @@ export async function POST(req, { params }) {
     if (existing) return jsonResponse({ message: 'A final review has already been submitted for this delivery.' }, 409);
 
     const now = new Date();
-    const review = await ProjectFinalReview.create({
+    const review = {
       projectId: project._id,
       clientId: user._id,
       cycle,
       ...parsed.data,
       createdAt: now,
-    });
-    const accepted = parsed.data.decision === 'Accept the project';
-    await Project.findByIdAndUpdate(project._id, accepted
-      ? { status: 'COMPLETED', deliveryStatus: 'Client Accepted', clientAcceptedAt: now, updatedAt: now }
-      : { deliveryStatus: 'Revision Requested by Client', clientRevisionReason: parsed.data.revisionReason, updatedAt: now });
-    await recordActivity({
-      projectId: project._id,
-      actorId: user._id,
-      type: 'CLIENT_FINAL_REVIEW_SUBMITTED',
-      description: accepted ? `Client submitted final review (${parsed.data.overallRating}/5) and accepted the project.` : `Client submitted final review (${parsed.data.overallRating}/5) and requested a revision.`,
-    });
-    if (accepted) await recordActivity({ projectId: project._id, actorId: user._id, type: 'PROJECT_COMPLETED', description: 'Project completed after client acceptance.' });
+    };
+    const accepted = ['Accept project', 'Accept the project'].includes(parsed.data.decision);
+    const projectCollection = await getCollection('projects');
+    const activityCollection = await getCollection('activities');
+    const { client } = await connect();
+    const session = client.startSession();
+    let insertedReview;
+    try {
+      await session.withTransaction(async () => {
+        const statusUpdate = await projectCollection.updateOne(
+          { _id: project._id, deliveryStatus: project.deliveryStatus },
+          {
+            $set: accepted
+              ? { status: 'COMPLETED', deliveryStatus: Project.DELIVERY_STATUS.CLIENT_ACCEPTED, clientAcceptedAt: now, updatedAt: now }
+              : { deliveryStatus: Project.DELIVERY_STATUS.REVISION_REQUESTED_BY_CLIENT, clientRevisionReason: parsed.data.revisionReason, updatedAt: now },
+          },
+          { session }
+        );
+        if (!statusUpdate.modifiedCount) {
+          const error = new Error('Delivery status changed before the final review was submitted.');
+          error.code = 'FINAL_REVIEW_STATUS_CHANGED';
+          throw error;
+        }
+        const inserted = await reviewCollection.insertOne(review, { session });
+        insertedReview = { ...review, _id: inserted.insertedId };
+        await activityCollection.insertOne({
+          projectId: project._id,
+          actorId: user._id,
+          type: accepted ? 'CLIENT_ACCEPTED' : 'CLIENT_REVISION_REQUESTED',
+          description: accepted
+            ? 'Client accepted the project after submitting a final review.'
+            : 'Client requested a revision after submitting a final review.',
+          createdAt: now,
+        }, { session });
+        if (accepted) {
+          await activityCollection.insertOne({
+            projectId: project._id,
+            actorId: user._id,
+            type: 'PROJECT_COMPLETED',
+            description: 'Project completed after client acceptance.',
+            createdAt: now,
+          }, { session });
+        }
+      });
+    } finally {
+      await session.endSession();
+    }
     const health = await recalculateProjectHealth(project._id, user._id);
-    return jsonResponse({ message: accepted ? 'Project accepted and completed.' : 'Revision request sent to the project team.', review, health }, 201);
+    return jsonResponse({ message: accepted ? 'Thank you for accepting the project.' : 'Your revision request was sent to the project team.', review: insertedReview, health }, 201);
   } catch (error) {
     if (error.code === 11000) return jsonResponse({ message: 'A final review has already been submitted for this delivery.' }, 409);
-    console.error('[client/final-review] Failed to submit review', error);
+    if (error.code === 'FINAL_REVIEW_STATUS_CHANGED') return jsonResponse({ message: 'The delivery status changed before your review was saved. Refresh and try again.' }, 409);
+    console.error('[client/final-review] Failed to submit review', error?.code || error?.name || 'Unknown error');
     return jsonResponse({ message: 'Unable to submit the final review right now.' }, 500);
   }
 }

@@ -3,6 +3,7 @@ const { requireUser, jsonResponse } = require('../../../../../../lib/auth');
 const { getAssignedProject } = require('../../../../../../lib/employee');
 const ProjectTask = require('../../../../../../models/ProjectTask');
 const Activity = require('../../../../../../models/Activity');
+const { logEmployeeProjectError } = require('../../../../../../lib/employeeProjectErrors');
 const { z } = require('zod');
 
 const taskUpdateSchema = z.object({
@@ -34,8 +35,9 @@ export async function GET(req, { params }) {
       updatedAt: task.updatedAt,
     })) }, 200, { 'Cache-Control': 'no-store' });
   } catch (error) {
-    console.error('[employee/project-tasks] Failed to load tasks', error);
-    return jsonResponse({ message: 'Unable to load your tasks right now.' }, 500);
+    const code = 'EPR-TASKS';
+    logEmployeeProjectError(code, error);
+    return jsonResponse({ message: 'Unable to load your tasks right now.', code }, 500);
   }
 }
 
@@ -73,7 +75,8 @@ export async function PATCH(req, { params }) {
     }
     return jsonResponse({ message: 'Task updated.' }, 200);
   } catch (error) {
-    console.error('[employee/project-tasks] Failed to update task', error);
-    return jsonResponse({ message: 'Unable to update the task right now.' }, 500);
+    const code = 'EPR-TASK-SAVE';
+    logEmployeeProjectError(code, error);
+    return jsonResponse({ message: 'Unable to update the task right now.', code }, 500);
   }
 }

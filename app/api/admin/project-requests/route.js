@@ -3,6 +3,7 @@ const { requireUser, jsonResponse } = require('../../../../lib/auth');
 const ProjectRequest = require('../../../../models/ProjectRequest');
 const User = require('../../../../models/User');
 const Activity = require('../../../../models/Activity');
+const Payment = require('../../../../models/Payment');
 const { statuses } = require('../../../../lib/projectRequestValidation');
 const { getPaymentCurrency, expireQuotesIfNeeded } = require('../../../../lib/projectRequests');
 
@@ -29,6 +30,10 @@ export async function GET(req) {
     const history = requestIds.length
       ? await Activity.find({ projectRequestId: { $in: requestIds } }).sort({ createdAt: -1 }).lean()
       : [];
+    const refundPendingPayments = requestIds.length
+      ? await Payment.find({ request: { $in: requestIds }, status: 'Refund Pending' }).select('request').lean()
+      : [];
+    const refundPendingRequestIds = new Set(refundPendingPayments.map((payment) => payment.request?.toString()));
     const historyByRequest = new Map();
     history.forEach((entry) => {
       const requestId = entry.projectRequestId?.toString();
@@ -41,6 +46,7 @@ export async function GET(req) {
       ...request,
       clientInfo: clientById.get(request.client?.toString()) || null,
       adminHistory: historyByRequest.get(request._id.toString()) || [],
+      refundPending: refundPendingRequestIds.has(request._id.toString()),
     })), currency: getPaymentCurrency() }, 200, { 'Cache-Control': 'no-store' });
   } catch (error) {
     console.error('[admin/project-requests] Failed to load requests', error);

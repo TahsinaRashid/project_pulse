@@ -131,8 +131,9 @@ export default function SignupPage() {
     fetch('/api/auth/me', { cache: 'no-store' })
       .then(async (response) => (response.ok ? response.json() : null))
       .then((data) => {
+        if (cancelled || !data?.user) return;
         const destination = roleDestinations[String(data?.user?.role || '').toUpperCase()];
-        if (!cancelled && destination) router.replace(destination);
+        if (destination) router.replace(destination);
       })
       .catch(() => {});
 

@@ -5,6 +5,7 @@ const Activity = require('../../../../models/Activity');
 const User = require('../../../../models/User');
 const { z } = require('zod');
 const { ensureProjectPhases } = require('../../../../lib/projectSdlc');
+const { DELIVERY_STATUS } = require('../../../../lib/deliveryStatus');
 
 function isValidDate(value) {
   if (!value) return true;
@@ -106,7 +107,7 @@ export async function POST(req) {
       startDate: parsed.data.startDate ? new Date(parsed.data.startDate) : undefined,
       endDate: parsed.data.endDate ? new Date(parsed.data.endDate) : undefined,
       status: parsed.data.status || 'ON_TRACK',
-      deliveryStatus: 'In Progress',
+      deliveryStatus: DELIVERY_STATUS.IN_PROGRESS,
       deliveryCycle: 1,
       deliveryNote: '',
       deliveryFeedback: '',

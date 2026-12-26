@@ -1,4 +1,4 @@
-const { connect } = require('../../../../lib/db');
+const { connect, getCollection } = require('../../../../lib/db');
 const { requireUser, jsonResponse } = require('../../../../lib/auth');
 const Project = require('../../../../models/Project');
 const ClientFeedback = require('../../../../models/ClientFeedback');
@@ -15,7 +15,13 @@ export async function GET(req) {
     if (response) return response;
     await connect();
 
-    const projects = await Project.find({ clientId: user._id }).sort({ updatedAt: -1 }).lean();
+    const projectCollection = await getCollection('projects');
+    const projects = await projectCollection.find({
+      $or: [
+        { clientId: user._id },
+        { clientId: user._id.toString() },
+      ],
+    }).sort({ updatedAt: -1 }).toArray();
     const phaseResults = await Promise.all(projects.map((project) => ensureProjectPhases(project._id)));
     const phasesByProject = new Map(phaseResults.map((result, index) => [projects[index]._id.toString(), result]));
     const projectIds = projects.map((project) => project._id);
@@ -64,7 +70,7 @@ export async function GET(req) {
         healthScore: health.score,
         phases: sdlc.phases.map(({ name, order, status, progressPercent, notes, updatedAt }) => ({ name, order, status, progressPercent, notes, updatedAt })),
         progressPercent: sdlc.progressPercent,
-        deliveryStatus: project.deliveryStatus || 'In Progress',
+        deliveryStatus: Project.normalizeDeliveryStatus(project.deliveryStatus),
         deliveryCycle: Number(project.deliveryCycle || 1),
         handoverMessage: project.handoverMessage || '',
         finalReview: [...projectReviews].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0] || null,

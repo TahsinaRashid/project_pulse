@@ -165,12 +165,12 @@ export default function HomePage() {
 			headers: { Authorization: `Bearer ${token}` },
 		})
 			.then(async (response) => {
-				if (response.status === 401) {
-					localStorage.removeItem("token");
-					return null;
-				}
 				if (!response.ok) return null;
-				return response.json();
+				const data = await response.json();
+				if (!data?.user) {
+					localStorage.removeItem("token");
+				}
+				return data;
 			})
 			.then((data) => {
 				if (cancelled || !data?.user) return;

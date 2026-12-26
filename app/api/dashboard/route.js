@@ -7,6 +7,7 @@ const EmployeeCheckIn = require('../../../models/EmployeeCheckIn');
 const ClientFeedback = require('../../../models/ClientFeedback');
 const ProjectTask = require('../../../models/ProjectTask');
 const { ensureProjectPhases } = require('../../../lib/projectSdlc');
+const { normalizeDeliveryStatus } = require('../../../lib/deliveryStatus');
 
 export async function GET(req) {
   try {
@@ -24,7 +25,7 @@ export async function GET(req) {
     const projects = storedProjects.map((project, index) => ({
       ...project,
       progressPercent: sdlcResults[index].progressPercent,
-      deliveryStatus: project.deliveryStatus || 'In Progress',
+      deliveryStatus: normalizeDeliveryStatus(project.deliveryStatus),
     }));
     const projectIds = projects.map((project) => project._id);
     let activityFilter = { projectId: { $in: projectIds } };

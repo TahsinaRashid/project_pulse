@@ -5,6 +5,7 @@ const ClientFeedback = require('../../../../../models/ClientFeedback');
 const Risk = require('../../../../../models/Risk');
 const Activity = require('../../../../../models/Activity');
 const User = require('../../../../../models/User');
+const Project = require('../../../../../models/Project');
 const { getIsoWeekStart } = require('../../../../../lib/employee');
 const { getAssignedClientProject } = require('../../../../../lib/client');
 const { computeHealth } = require('../../../../../lib/healthScore');
@@ -161,18 +162,38 @@ export async function GET(req, { params }) {
     const savedDeliveryPackage = project.handedOverDeliveryPackageId
       ? await DeliveryPackage.findById(project.handedOverDeliveryPackageId).lean()
       : null;
-    const deliveryPackage = savedDeliveryPackage
+    let deliveryPackage = null;
+    if (
+      [Project.DELIVERY_STATUS.HANDED_OVER, Project.DELIVERY_STATUS.CLIENT_ACCEPTED, Project.DELIVERY_STATUS.REVISION_REQUESTED_BY_CLIENT]
+        .includes(Project.normalizeDeliveryStatus(project.deliveryStatus))
+      &&
+      savedDeliveryPackage
       && savedDeliveryPackage.projectId.toString() === project._id.toString()
-      ? {
+    ) {
+      deliveryPackage = {
           githubUrl: savedDeliveryPackage.githubUrl,
           liveUrl: savedDeliveryPackage.liveUrl,
           loginUrlOrNote: savedDeliveryPackage.loginUrlOrNote || '',
-          adminUsername: decryptDeliverySecret(savedDeliveryPackage.encryptedAdminUsername),
-          adminPassword: decryptDeliverySecret(savedDeliveryPackage.encryptedAdminPassword),
-          deliveryNote: savedDeliveryPackage.deliveryNote,
           submittedAt: savedDeliveryPackage.createdAt,
+        };
+      try {
+          const adminUsername = decryptDeliverySecret(savedDeliveryPackage.encryptedAdminUsername);
+          const adminPassword = decryptDeliverySecret(savedDeliveryPackage.encryptedAdminPassword);
+        deliveryPackage.adminUsername = adminUsername;
+        deliveryPackage.adminPassword = adminPassword;
+        deliveryPackage.credentialsStatus = 'ok';
+      } catch (error) {
+        deliveryPackage.credentialsStatus = ['KEY_MISSING', 'KEY_INVALID'].includes(error?.code)
+          ? 'key_problem'
+          : 'unreadable';
+        deliveryPackage.credentialsMessage = 'Your sign-in details could not be read. Please contact the project team.';
+        if (process.env.NODE_ENV === 'development') {
+          const errorCode = error?.cause?.code || error?.code || error?.name || 'UNKNOWN';
+          const errorMessage = error?.cause?.message || error?.message || 'Unknown decryption error';
+          console.error(`[client/project-delivery][${errorCode}] Credential decryption failed: ${errorMessage}`);
         }
-      : null;
+      }
+    }
     const health = computeHealth({ project: { ...project, progressPercent: sdlc.progressPercent }, checkins, feedbacks, risks, finalReviews: finalReview ? [finalReview] : [] });
     const weekFeedback = feedbacks.find(
       (feedback) => new Date(feedback.weekStartDate).getTime() === weekStartDate.getTime()
@@ -190,7 +211,7 @@ export async function GET(req, { params }) {
         healthScore: Number.isFinite(project.healthScore) ? project.healthScore : health.score,
         phases: sdlc.phases.map(({ name, order, status, progressPercent, notes, updatedAt }) => ({ name, order, status, progressPercent, notes, updatedAt })),
         progressPercent: sdlc.progressPercent,
-        deliveryStatus: project.deliveryStatus || 'In Progress',
+        deliveryStatus: Project.normalizeDeliveryStatus(project.deliveryStatus),
         deliveryCycle: Number(project.deliveryCycle || 1),
         handoverMessage: project.handoverMessage || '',
         finalReview,
@@ -201,9 +222,6 @@ export async function GET(req, { params }) {
       deliveryPackage,
     }, 200, { 'Cache-Control': 'no-store' });
   } catch (error) {
-    if (error.code === 'DELIVERY_ENCRYPTION_KEY_INVALID') {
-      return jsonResponse({ message: 'Delivery encryption is not configured. Set DELIVERY_ENCRYPTION_KEY to exactly 64 hexadecimal characters.' }, 500);
-    }
     console.error('[client/project] Failed to load client project', error?.code || error?.name || 'Unknown error');
     return jsonResponse({ message: 'Unable to load this project right now.' }, 500);
   }

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import ClientShell from "../../ClientShell";
 import { Skeleton, Spinner, Toast } from "../../../../components/UiEffects";
 import { HealthBadge, ProgressBar, StepperPlain } from "../../../../components/DashboardPrimitives";
+import { DELIVERY_STATUS, normalizeDeliveryStatus } from "../../../../../lib/deliveryStatus";
 
 function formatDate(value) {
   if (!value) return "Not set";
@@ -68,6 +69,23 @@ function SubmittedFeedback({ feedback }) {
   );
 }
 
+function FinalReviewSummary({ review, accepted }) {
+  return (
+    <section className="rounded-2xl border border-[#cfe0ce] bg-[#f1f6ef] p-5 sm:p-6">
+      <h2 className="text-lg font-semibold text-[#203a2d]">{accepted ? "Thank you for accepting your project" : "Your final review is recorded"}</h2>
+      {accepted &&       <p className="mt-1 text-sm leading-6 text-[#526458]">Your project is complete. Thank you for sharing your feedback.</p>}
+      <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-[#354a3c]">{review.feedback}</p>
+      <div className="mt-4 grid gap-2 border-t border-[#dce5d9] pt-3 text-sm text-[#526458] sm:grid-cols-3">
+        <p>Overall: <span className="font-semibold">{review.overallRating} / 5</span></p>
+        <p>Quality: <span className="font-semibold">{review.qualityRating} / 5</span></p>
+        <p>Communication: <span className="font-semibold">{review.communicationRating} / 5</span></p>
+      </div>
+      <p className="mt-3 text-sm font-medium text-[#526458]">Decision: {review.decision === "Accept the project" ? "Accept project" : review.decision}</p>
+      {review.revisionReason && <p className="mt-3 whitespace-pre-wrap rounded-lg bg-rose-50 p-3 text-sm text-rose-800"><span className="font-semibold">Revision reason: </span>{review.revisionReason}</p>}
+    </section>
+  );
+}
+
 export default function ClientProjectPage() {
   const { projectId } = useParams();
   const router = useRouter();
@@ -85,7 +103,7 @@ export default function ClientProjectPage() {
     issueFlagged: false,
     issueDescription: "",
   });
-  const [finalReview, setFinalReview] = useState({ overallRating: "5", qualityRating: "5", communicationRating: "5", feedback: "", decision: "Accept the project", revisionReason: "" });
+  const [finalReview, setFinalReview] = useState({ overallRating: "5", qualityRating: "5", communicationRating: "5", feedback: "", decision: "Accept project", revisionReason: "" });
   const [submittingFinalReview, setSubmittingFinalReview] = useState(false);
   const [showDeliveryCredentials, setShowDeliveryCredentials] = useState(false);
 
@@ -180,6 +198,7 @@ export default function ClientProjectPage() {
   }
 
   const project = data?.project;
+  const deliveryStatus = normalizeDeliveryStatus(project?.deliveryStatus);
 
   return (
     <ClientShell>
@@ -208,7 +227,7 @@ export default function ClientProjectPage() {
                   <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#66816d]">Client project workspace</p>
                   <div className="mt-2 flex flex-wrap items-center gap-3">
                     <h1 className="text-2xl font-bold tracking-tight text-[#203a2d] sm:text-3xl">{project.name}</h1>
-                    <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">{project.deliveryStatus === "Approved and Handed Over" ? "Delivered for your review" : project.deliveryStatus === "Client Accepted" ? "Accepted" : project.deliveryStatus === "Revision Requested by Client" ? "Revision requested" : "In progress"}</span>
+                    <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">{deliveryStatus === DELIVERY_STATUS.HANDED_OVER ? "Delivered for your review" : deliveryStatus === DELIVERY_STATUS.CLIENT_ACCEPTED ? "Accepted" : deliveryStatus === DELIVERY_STATUS.REVISION_REQUESTED_BY_CLIENT ? "Revision requested" : deliveryStatus === DELIVERY_STATUS.CHANGES_REQUESTED ? "Your team is updating the project" : "In progress"}</span>
                   </div>
                   <p className="mt-3 text-sm leading-6 text-[#68756b]">{project.description || "No project description provided."}</p>
                 </div>
@@ -229,50 +248,39 @@ export default function ClientProjectPage() {
                   <h2 className="text-lg font-semibold text-emerald-950">Your project is delivered</h2>
                   <p className="mt-1 text-sm leading-6 text-emerald-900">Your project is ready. Here are the website and sign-in details.</p>
                   <div className="mt-4 flex flex-wrap gap-3">
-                    <a href={data.deliveryPackage.liveUrl} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-[#214b3a] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#18392c]">Visit your website</a>
-                    <a href={data.deliveryPackage.githubUrl} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-[#b8cdb8] bg-white px-4 py-2.5 text-sm font-semibold text-[#315d3b] hover:bg-[#f7faf5]">View project files</a>
+                    <a href={data.deliveryPackage.liveUrl} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-[#214b3a] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#18392c]">Open your website</a>
+                    <a href={data.deliveryPackage.githubUrl} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-[#b8cdb8] bg-white px-4 py-2.5 text-sm font-semibold text-[#315d3b] hover:bg-[#f7faf5]">View source code</a>
                   </div>
                   {data.deliveryPackage.loginUrlOrNote && <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-[#354a3c]"><span className="font-semibold">Sign-in help: </span>{data.deliveryPackage.loginUrlOrNote}</p>}
-                  <div className="mt-4 rounded-xl border border-emerald-200 bg-white p-4">
+                  {data.deliveryPackage.credentialsStatus === "ok" ? <div className="mt-4 rounded-xl border border-emerald-200 bg-white p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-[#203a2d]">Admin sign-in details</h3><button type="button" onClick={() => setShowDeliveryCredentials((visible) => !visible)} className="rounded-lg border border-[#d7dfd4] px-3 py-1.5 text-xs font-semibold text-[#365541]">{showDeliveryCredentials ? "Hide details" : "Show details"}</button></div>
                     <div className="mt-3 grid gap-3 sm:grid-cols-2">
                       <label className="block text-sm font-medium text-[#42574a]">Admin email or username<div className="mt-1 flex gap-2"><input readOnly value={showDeliveryCredentials ? data.deliveryPackage.adminUsername : "••••••••"} className="min-w-0 flex-1 rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2" /><button type="button" onClick={() => copyCredential(data.deliveryPackage.adminUsername, "Admin username")} className="rounded-lg border border-[#d7dfd4] px-3 text-xs font-semibold">Copy</button></div></label>
                       <label className="block text-sm font-medium text-[#42574a]">Admin password<div className="mt-1 flex gap-2"><input readOnly type={showDeliveryCredentials ? "text" : "password"} value={data.deliveryPackage.adminPassword} className="min-w-0 flex-1 rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2" /><button type="button" onClick={() => copyCredential(data.deliveryPackage.adminPassword, "Admin password")} className="rounded-lg border border-[#d7dfd4] px-3 text-xs font-semibold">Copy</button></div></label>
                     </div>
-                    <p className="mt-3 text-xs leading-5 text-[#718074]">For your safety, change this temporary password after your first sign-in.</p>
-                  </div>
-                  <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-emerald-900"><span className="font-semibold">Delivery note: </span>{data.deliveryPackage.deliveryNote}</p>
+                    <p className="mt-3 text-xs leading-5 text-[#718074]">Please change this password after your first login.</p>
+                  </div> : <p role="status" className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">{data.deliveryPackage.credentialsMessage || "Your sign-in details could not be read. Please contact the project team."}</p>}
                   <p className="mt-2 text-sm font-semibold text-emerald-950">Message from your project team</p>
                   <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-emerald-900">{project.handoverMessage || "The project team has handed over your completed project."}</p>
                 </section>
               )}
-              {project.deliveryStatus === "Approved and Handed Over" && (
+              {deliveryStatus === DELIVERY_STATUS.HANDED_OVER && (
                 <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 sm:p-6">
-                  {data.finalReview?.cycle === project.deliveryCycle ? (
-                    <div className="rounded-xl border border-emerald-200 bg-white p-4">
-                      <p className="font-semibold text-[#203a2d]">Your final review is recorded</p>
-                      <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-[#526458]">{data.finalReview.feedback}</p>
-                      <p className="mt-2 text-sm font-medium text-[#526458]">Decision: {data.finalReview.decision}</p>
-                    </div>
-                  ) : (
+                  {data.finalReview && <FinalReviewSummary review={data.finalReview} accepted={data.finalReview.decision.startsWith("Accept")} />}
+                  {data.finalReview?.cycle !== project.deliveryCycle && (
                     <form onSubmit={submitFinalReview} className="space-y-4 rounded-xl border border-emerald-200 bg-white p-4 sm:p-5">
                       <h3 className="font-semibold text-[#203a2d]">Final review</h3>
                       <div className="space-y-3"><RatingControl label="Overall rating" value={finalReview.overallRating} onChange={(value) => setFinalReview((current) => ({ ...current, overallRating: value }))} /><RatingControl label="Quality" value={finalReview.qualityRating} onChange={(value) => setFinalReview((current) => ({ ...current, qualityRating: value }))} /><RatingControl label="Communication" value={finalReview.communicationRating} onChange={(value) => setFinalReview((current) => ({ ...current, communicationRating: value }))} /></div>
                       <label className="block text-sm font-semibold text-[#42574a]">Written feedback<textarea required minLength={10} maxLength={4000} rows={4} value={finalReview.feedback} onChange={(event) => setFinalReview((current) => ({ ...current, feedback: event.target.value }))} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5 font-normal leading-6" placeholder="Share your final assessment (10–4000 characters)" /></label>
-                      <label className="block text-sm font-semibold text-[#42574a]">Decision<select value={finalReview.decision} onChange={(event) => setFinalReview((current) => ({ ...current, decision: event.target.value }))} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5"><option>Accept the project</option><option>Request revision</option></select></label>
+                      <label className="block text-sm font-semibold text-[#42574a]">Decision<select value={finalReview.decision} onChange={(event) => setFinalReview((current) => ({ ...current, decision: event.target.value }))} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5"><option>Accept project</option><option>Request revision</option></select></label>
                       {finalReview.decision === "Request revision" && <label className="block text-sm font-semibold text-[#42574a]">Revision reason<textarea required minLength={5} maxLength={2000} rows={3} value={finalReview.revisionReason} onChange={(event) => setFinalReview((current) => ({ ...current, revisionReason: event.target.value }))} className="mt-1.5 w-full rounded-lg border border-[#d7dfd4] bg-[#fbfcf9] px-3 py-2.5 font-normal" /></label>}
                       <button type="submit" disabled={submittingFinalReview} className="inline-flex items-center gap-2 rounded-xl bg-[#214b3a] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#18392c] disabled:opacity-50">{submittingFinalReview && <Spinner label="Submitting final review" />}{submittingFinalReview ? "Submitting…" : "Submit final review"}</button>
                     </form>
                   )}
                 </section>
               )}
-              {data.finalReview?.cycle === project.deliveryCycle && project.deliveryStatus !== "Approved and Handed Over" && (
-                <section className="rounded-2xl border border-[#d7dfd4] bg-white p-5 shadow-sm">
-                  <h2 className="font-semibold text-[#203a2d]">Final review submitted</h2>
-                  <p className="mt-1 text-sm font-medium text-[#526458]">Decision: {data.finalReview.decision}</p>
-                  <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-[#526458]">{data.finalReview.feedback}</p>
-                  {data.finalReview.revisionReason && <p className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800"><span className="font-semibold">Revision reason: </span>{data.finalReview.revisionReason}</p>}
-                </section>
+              {data.finalReview && deliveryStatus !== DELIVERY_STATUS.HANDED_OVER && (
+                <FinalReviewSummary review={data.finalReview} accepted={deliveryStatus === DELIVERY_STATUS.CLIENT_ACCEPTED} />
               )}
             </div>
 

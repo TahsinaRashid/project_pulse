@@ -4,6 +4,7 @@ const Activity = require('../../../models/Activity');
 const { requireUser, jsonResponse } = require('../../../lib/auth');
 const { z } = require('zod');
 const { ensureProjectPhases } = require('../../../lib/projectSdlc');
+const { DELIVERY_STATUS } = require('../../../lib/deliveryStatus');
 
 export async function GET(req) {
   try {
@@ -39,7 +40,7 @@ export async function POST(req) {
     await connect();
     const proj = await Project.create({
       ...parsed.data,
-      deliveryStatus: 'In Progress',
+      deliveryStatus: DELIVERY_STATUS.IN_PROGRESS,
       deliveryCycle: 1,
       deliveryNote: '',
       deliveryFeedback: '',

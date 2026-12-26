@@ -2,6 +2,7 @@ const { connect, ObjectId } = require('../../../../../lib/db');
 const { requireUser, jsonResponse } = require('../../../../../lib/auth');
 const ProjectRequest = require('../../../../../models/ProjectRequest');
 const Activity = require('../../../../../models/Activity');
+const Payment = require('../../../../../models/Payment');
 const { projectRequestSchema } = require('../../../../../lib/projectRequestValidation');
 const { z } = require('zod');
 const { expireQuoteIfNeeded, publicProjectRequest } = require('../../../../../lib/projectRequests');
@@ -76,6 +77,10 @@ export async function PATCH(req, { params }) {
     request = await expireQuoteIfNeeded(request);
 
     const now = new Date();
+    const pendingPayment = await Payment.findOne({ request: request._id, status: 'Pending' }).lean();
+    if (pendingPayment) {
+      return jsonResponse({ message: 'A payment session is still active. Finish or cancel it before changing your quote decision.' }, 409);
+    }
     if (parsed.data.action === 'Decline Quote') {
       if (request.status !== 'Quote Sent') return jsonResponse({ message: 'This quote is no longer available to decline.' }, 409);
       request = await ProjectRequest.findByIdAndUpdate(requestId, {

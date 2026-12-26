@@ -9,6 +9,7 @@ const User = require('../../../../models/User');
 const { computeHealth } = require('../../../../lib/healthScore');
 const ProjectFinalReview = require('../../../../models/ProjectFinalReview');
 const { ensureProjectPhases } = require('../../../../lib/projectSdlc');
+const { DELIVERY_STATUS, normalizeDeliveryStatus } = require('../../../../lib/deliveryStatus');
 
 function formatProjectSummary(project, client, employees, checkins, feedbacks, risks, phases, finalReviews) {
   const health = computeHealth({ project, checkins, feedbacks, risks, finalReviews });
@@ -23,7 +24,7 @@ function formatProjectSummary(project, client, employees, checkins, feedbacks, r
     ...project,
     phases,
     progressPercent: project.progressPercent ?? 0,
-    deliveryStatus: project.deliveryStatus || 'In Progress',
+    deliveryStatus: normalizeDeliveryStatus(project.deliveryStatus),
     deliveryFeedback: project.deliveryFeedback || '',
     handoverMessage: project.handoverMessage || '',
     finalReview: [...finalReviews].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0] || null,
@@ -121,7 +122,10 @@ export async function GET(req) {
         missingCheckins,
       },
       projects: enrProjectList,
-      pendingReviewProjects: enrProjectList.filter((project) => project.deliveryStatus === 'Submitted to Admin'),
+      pendingReviewProjects: enrProjectList.filter((project) => [
+        DELIVERY_STATUS.SUBMITTED_TO_ADMIN,
+        DELIVERY_STATUS.REVISION_REQUESTED_BY_CLIENT,
+      ].includes(project.deliveryStatus)),
       highRiskProjects,
       recentFeedback,
       recentCheckins,

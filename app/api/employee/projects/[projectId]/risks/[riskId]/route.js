@@ -7,6 +7,7 @@ const {
   recalculateProjectHealth,
 } = require('../../../../../../../lib/employee');
 const { z } = require('zod');
+const { logEmployeeProjectError } = require('../../../../../../../lib/employeeProjectErrors');
 
 const updateRiskSchema = z.object({
   status: z.enum(['OPEN', 'RESOLVED']).optional(),
@@ -57,7 +58,8 @@ export async function PATCH(req, { params }) {
     const health = await recalculateProjectHealth(access.project._id, user._id);
     return jsonResponse({ risk: updatedRisk, health }, 200);
   } catch (error) {
-    console.error('[employee/risks] Failed to update risk', error);
-    return jsonResponse({ message: 'Unable to update the risk right now.' }, 500);
+    const code = 'EPR-RISK-UPDATE';
+    logEmployeeProjectError(code, error);
+    return jsonResponse({ message: 'Unable to update the risk right now.', code }, 500);
   }
 }

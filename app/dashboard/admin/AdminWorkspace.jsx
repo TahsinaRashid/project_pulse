@@ -7,6 +7,7 @@ import { HealthBadge, ProgressBar, SectionRow, StatChip, Reveal } from "../../co
 import SdlcProgress from "../../components/SdlcProgress";
 import { PaymentsRow, ProjectRequests, ProjectTaskManager } from "./ProjectRequests";
 import DeliveryReviewPanel from "./DeliveryReviewPanel";
+import { DELIVERY_STATUS } from "../../../lib/deliveryStatus";
 
 const emptyProject = () => ({ name: "", description: "", clientId: "", employeeIds: [], startDate: "", endDate: "", status: "ON_TRACK" });
 
@@ -39,6 +40,7 @@ export default function AdminWorkspace() {
   const [assignmentError, setAssignmentError] = useState("");
   const [savingProject, setSavingProject] = useState(false);
   const [notice, setNotice] = useState("");
+  const [reviewProjectId, setReviewProjectId] = useState("");
 
   const loadWorkspace = useCallback(async (initial = false) => {
     if (initial) setLoading(true);
@@ -73,6 +75,8 @@ export default function AdminWorkspace() {
 
   const projects = dashboard?.projects || [];
   const pendingReviewProjects = dashboard?.pendingReviewProjects || [];
+  const selectedReviewProject = [...projects, ...pendingReviewProjects]
+    .find((project) => String(project._id ?? project.id ?? "") === reviewProjectId);
   const user = dashboard?.user;
   const employeeWorkloads = Object.fromEntries(users.employees.map((employee) => [
     employee._id,
@@ -82,6 +86,8 @@ export default function AdminWorkspace() {
   const onTrackCount = projects.filter((project) => project.computedStatus === "ON_TRACK").length;
   const needsAttentionCount = projects.filter((project) => ["AT_RISK", "CRITICAL"].includes(project.computedStatus)).length;
   const highRiskCount = projects.filter((project) => project.computedStatus === "CRITICAL" || (project.highRiskCount || 0) > 0).length;
+
+  const closeReview = useCallback(() => setReviewProjectId(""), []);
 
   function openAssignment(project = null) {
     setEditingProjectId(project?._id || "");
@@ -184,8 +190,8 @@ export default function AdminWorkspace() {
         <ProjectRequests employees={users.employees} />
         <PaymentsRow />
 
-        <SectionRow title="Pending review" description="Employee submissions waiting for your decision." action={<span className="text-sm font-medium text-[#718074]">{pendingReviewProjects.length} awaiting review</span>}>
-          {pendingReviewProjects.length === 0 ? <div className="rounded-2xl border border-dashed border-[#cbd6c9] bg-white px-6 py-8 text-center"><p className="font-semibold text-[#203a2d]">Nothing waiting for review</p><p className="mt-1 text-sm text-[#718074]">Submitted project deliveries will appear here.</p></div> : <div className="space-y-3">{pendingReviewProjects.map((project, index) => <Reveal key={project._id} index={index}><button type="button" onClick={() => document.getElementById(`project-${project._id}`)?.scrollIntoView({ behavior: "smooth", block: "center" })} className="w-full rounded-xl border border-[#ead7b7] bg-[#fffaf1] p-4 text-left transition hover:bg-[#fff5e5] sm:flex sm:items-center sm:justify-between sm:gap-6"><span className="min-w-0"><span className="block font-semibold text-[#203a2d]">{project.name}</span><span className="mt-1 block text-sm text-[#718074]">{project.client?.name || "Client"} · Submitted {formatDate(project.deliverySubmittedAt)} · Review package below</span></span><span className="mt-3 block w-full max-w-sm sm:mt-0"><ProgressBar value={project.progressPercent} label="Progress" /></span></button></Reveal>)}</div>}
+        <SectionRow title="Pending review" description="Employee submissions and client revision requests waiting for your decision." action={<span className="text-sm font-medium text-[#718074]">{pendingReviewProjects.length} awaiting review</span>}>
+          {pendingReviewProjects.length === 0 ? <div className="rounded-2xl border border-dashed border-[#cbd6c9] bg-white px-6 py-8 text-center"><p className="font-semibold text-[#203a2d]">Nothing waiting for review</p><p className="mt-1 text-sm text-[#718074]">Employee submissions and client revision requests will appear here.</p></div> : <div className="space-y-3">{pendingReviewProjects.map((project, index) => <Reveal key={project._id || project.id} index={index}><article className="rounded-xl border border-[#ead7b7] bg-[#fffaf1] p-4 transition hover:bg-[#fff5e5]"><div className="flex flex-wrap items-start justify-between gap-4"><div className="min-w-0"><h3 className="font-semibold text-[#203a2d]">{project.name}</h3><p className="mt-1 text-sm text-[#718074]">Client: {project.client?.name || "Client"} · Submitted {formatDate(project.deliverySubmittedAt)}</p><p className="mt-1 text-sm text-[#526458]">Employees: {project.employees?.length ? project.employees.map((employee) => employee.name).join(", ") : "No employees assigned"}</p><span className={`mt-2 inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${project.deliveryStatus === DELIVERY_STATUS.REVISION_REQUESTED_BY_CLIENT ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-900"}`}>{project.deliveryStatus}</span></div><div className="flex w-full flex-col gap-3 sm:w-auto sm:min-w-56"><ProgressBar value={project.progressPercent} label="Overall SDLC progress" /><button type="button" onClick={() => setReviewProjectId(String(project._id ?? project.id ?? ""))} className="rounded-lg bg-[#214b3a] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#18392c]">Open review</button></div></div></article></Reveal>)}</div>}
         </SectionRow>
 
         <SectionRow title="Projects" description="Health, progress, team, delivery, and task planning." action={<span className="text-sm font-medium text-[#718074]">{projects.length} total</span>}>
@@ -194,11 +200,12 @@ export default function AdminWorkspace() {
             <div className="mt-4 flex flex-wrap items-center gap-2"><span className="mr-1 text-xs font-semibold uppercase tracking-wide text-[#849087]">Team</span>{(project.employees || []).length ? project.employees.map((employee) => <span key={employee._id} title={employee.name} className="inline-flex items-center gap-2 rounded-full bg-[#f3f5ef] py-1 pl-1 pr-3 text-xs font-medium text-[#42574a]"><span className="grid size-7 place-items-center rounded-full bg-[#dce8d9] text-[10px] font-bold text-[#365541]">{initials(employee.name)}</span>{employee.name}</span>) : <span className="text-sm text-[#849087]">No employees assigned</span>}</div>
             <div className="mt-5"><ProgressBar value={project.progressPercent} label="Overall SDLC progress" large /></div>
             <div className="mt-5"><SdlcProgress phases={project.phases || []} /></div>
-            <DeliveryReviewPanel project={project} onRefresh={refreshDashboard} />
             <ProjectTaskManager project={project} employees={users.employees} />
           </article></Reveal>)}</div>}
         </SectionRow>
       </div>
+
+      {selectedReviewProject && <DeliveryReviewPanel key={reviewProjectId} project={selectedReviewProject} onRefresh={refreshDashboard} opened onClose={closeReview} />}
 
       {assignmentOpen && <div className="modal-backdrop fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#17281e]/50 p-3 sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) closeAssignment(); }}>
         <div role="dialog" aria-modal="true" aria-labelledby="assignment-title" className="modal-panel my-auto max-h-[94vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-[#fbfcf9] shadow-2xl">

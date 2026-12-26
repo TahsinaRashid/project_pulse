@@ -3,6 +3,8 @@
 :root {
   --background: #f7f8f5;
   --foreground: #20342b;
+  --font-geist-sans: Arial, Helvetica, sans-serif;
+  --font-geist-mono: "Courier New", monospace;
   --ease-ui: cubic-bezier(0.2, 0.65, 0.3, 1);
   --duration-fast: 160ms;
   --duration-ui: 240ms;
@@ -307,6 +309,10 @@ article[class*="rounded-xl"]:hover {
 
 .modal-panel {
   animation: modal-enter var(--duration-ui) var(--ease-ui) both;
+}
+
+.delivery-review-fade {
+  animation: fade-in var(--duration-ui) var(--ease-ui) both;
 }
 
 .modal-backdrop {

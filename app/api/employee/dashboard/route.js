@@ -8,6 +8,7 @@ const { getIsoWeekStart } = require('../../../../lib/employee');
 const { computeHealth } = require('../../../../lib/healthScore');
 const { ensureProjectPhases } = require('../../../../lib/projectSdlc');
 const ProjectFinalReview = require('../../../../models/ProjectFinalReview');
+const { normalizeDeliveryStatus } = require('../../../../lib/deliveryStatus');
 
 export async function GET(req) {
   try {
@@ -56,7 +57,7 @@ export async function GET(req) {
         checkInDone: weekCheckinIds.has(id),
         completionPercentage: latestCheckin?.completionPercentage ?? 0,
         progressPercent: sdlc.progressPercent,
-        deliveryStatus: project.deliveryStatus || 'In Progress',
+        deliveryStatus: normalizeDeliveryStatus(project.deliveryStatus),
         deliveryFeedback: project.deliveryFeedback || '',
       };
     });

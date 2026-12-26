@@ -146,6 +146,9 @@ export function ProjectRequests({ employees }) {
       const result = await response.json();
       if (!response.ok) throw new Error(result.message || "Unable to update the request.");
       setNotice(result.message || "Project request updated.");
+      if (["Accepted", "Cancel and refund"].includes(action)) {
+        window.dispatchEvent(new Event("project-pulse:payments-updated"));
+      }
       await loadRequests(false);
     } catch (actionError) {
       setError(actionError.message || "Unable to update the request.");
@@ -233,7 +236,7 @@ export function ProjectRequests({ employees }) {
               <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">Paid in full · {formatMoney(selected.quote?.finalPrice, selected.quote?.currency)}</p>
               <div className="grid gap-3 sm:grid-cols-2"><label className="text-sm font-medium text-slate-700">Project start date<input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2" /></label><label className="text-sm font-medium text-slate-700">Project end date<input type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2" /></label></div>
               <fieldset><legend className="mb-2 text-sm font-semibold text-slate-700">Employees to assign</legend><div className="max-h-28 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2">{(employees || []).length === 0 ? <p className="px-2 py-1 text-xs text-slate-500">No employees are available.</p> : employees.map((employee) => <label key={employee._id} className="flex items-center gap-2 rounded px-2 py-1 text-sm text-slate-700 hover:bg-slate-50"><input type="checkbox" checked={employeeIds.includes(employee._id)} onChange={() => setEmployeeIds((current) => current.includes(employee._id) ? current.filter((id) => id !== employee._id) : [...current, employee._id])} />{employee.name}</label>)}</div></fieldset>
-              <div className="flex flex-wrap gap-2"><button type="button" disabled={saving || !startDate || !endDate} onClick={() => submitAction("Accepted")} className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">{saving ? "Working…" : "Create project"}</button><button type="button" disabled={saving} onClick={() => submitAction("Cancel and refund")} className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800 disabled:opacity-50">Cancel and refund</button></div>
+              <div className="flex flex-wrap gap-2"><button type="button" disabled={saving || !startDate || !endDate} onClick={() => submitAction("Accepted")} className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">{saving ? "Working…" : "Create project"}</button>{selected.refundPending ? <p className="self-center text-xs text-amber-800">Refund pending; complete it in Payments before taking another action.</p> : <button type="button" disabled={saving} onClick={() => submitAction("Cancel and refund")} className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800 disabled:opacity-50">Cancel and refund</button>}</div>
             </>}
             {selected.adminHistory?.length > 0 && <details className="rounded-lg border border-slate-200 bg-white p-3"><summary className="cursor-pointer text-sm font-semibold text-slate-700">Admin request history</summary><ol className="mt-3 space-y-2">{selected.adminHistory.map((entry) => <li key={entry._id} className="border-l-2 border-emerald-300 pl-3"><p className="text-sm text-slate-700">{entry.description}</p><p className="mt-1 text-xs text-slate-500">{formatDate(entry.createdAt)}</p></li>)}</ol></details>}
           </div>
@@ -244,15 +247,82 @@ export function ProjectRequests({ employees }) {
 }
 
 export function PaymentsRow() {
+  const [payments, setPayments] = useState([]);
+  const [totals, setTotals] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [savingId, setSavingId] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const loadPayments = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch("/api/admin/payments", { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "Unable to load payment records.");
+      setPayments(result.payments || []);
+      setTotals(result.totals || []);
+    } catch (loadError) {
+      setError(loadError.message || "Unable to load payment records.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(loadPayments, 0);
+    const refresh = () => loadPayments();
+    window.addEventListener("project-pulse:payments-updated", refresh);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("project-pulse:payments-updated", refresh);
+    };
+  }, [loadPayments]);
+
+  async function markRefunded(payment) {
+    setSavingId(payment.id);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(`/api/admin/payments/${payment.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "Mark Refunded" }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "Unable to update the refund.");
+      setNotice(result.message || "Payment marked as refunded.");
+      await loadPayments();
+    } catch (actionError) {
+      setError(actionError.message || "Unable to update the refund.");
+    } finally {
+      setSavingId("");
+    }
+  }
+
   return (
     <section className="mt-8 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:p-6">
       <div className="mb-4"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">Payment records</p><h2 className="mt-1 text-xl font-semibold text-slate-900">Payments</h2></div>
+      {error && <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"><span>{error}</span><button type="button" onClick={loadPayments} className="font-semibold underline">Retry</button></div>}
+      <Toast key={notice} message={notice} onDismiss={() => setNotice("")} />
+      {totals.length > 0 && <div className="mb-4 grid gap-3 sm:grid-cols-2">{totals.map((total) => <div key={total.currency} className="rounded-xl bg-slate-50 p-4 text-sm"><p className="font-semibold text-slate-800">{total.currency} totals</p><div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-slate-600"><span>Paid: <strong className="text-emerald-800">{formatMoney(total.paid, total.currency)}</strong></span><span>Refunded: <strong className="text-slate-800">{formatMoney(total.refunded, total.currency)}</strong></span></div></div>)}</div>}
       <div className="overflow-x-auto rounded-xl border border-slate-200">
         <table className="w-full min-w-160 border-collapse text-left text-sm">
-          <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-3 font-semibold">Client</th><th className="px-3 py-3 font-semibold">Request or project</th><th className="px-3 py-3 font-semibold">Amount</th><th className="px-3 py-3 font-semibold">Status</th><th className="px-3 py-3 font-semibold">Date</th></tr></thead>
-          <tbody><tr><td colSpan={5} className="px-4 py-10 text-center text-slate-500">No payment records yet. Payment processing will be connected in the next step.</td></tr></tbody>
+          <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-3 font-semibold">Client</th><th className="px-3 py-3 font-semibold">Request or project</th><th className="px-3 py-3 font-semibold">Amount</th><th className="px-3 py-3 font-semibold">Status</th><th className="px-3 py-3 font-semibold">Date</th><th className="px-3 py-3 font-semibold">Action</th></tr></thead>
+          <tbody className="divide-y divide-slate-100">
+            {loading ? <tr><td colSpan={6} className="px-4 py-8"><Skeleton className="h-8 rounded-lg" /></td></tr> : payments.length ? payments.map((payment) => <tr key={payment.id}>
+              <td className="px-3 py-3 font-medium text-slate-800">{payment.client?.name || "Unknown client"}<span className="block text-xs font-normal text-slate-500">{payment.client?.email || ""}</span></td>
+              <td className="px-3 py-3 text-slate-700">{payment.projectName || payment.requestTitle || "Project request"}</td>
+              <td className="px-3 py-3 font-medium text-slate-800">{formatMoney(payment.amount, payment.currency)}</td>
+              <td className="px-3 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${payment.status === "Paid" ? "bg-emerald-100 text-emerald-800" : payment.status === "Refund Pending" ? "bg-amber-100 text-amber-800" : payment.status === "Refunded" ? "bg-slate-100 text-slate-700" : "bg-sky-100 text-sky-800"}`}>{payment.status}</span></td>
+              <td className="px-3 py-3 text-slate-600">{formatDate(payment.date)}</td>
+              <td className="px-3 py-3">{payment.status === "Refund Pending" ? <button type="button" disabled={savingId === payment.id} onClick={() => markRefunded(payment)} className="whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 disabled:opacity-50">{savingId === payment.id ? "Saving…" : "Mark refunded"}</button> : <span className="text-slate-400">—</span>}</td>
+            </tr>) : <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-500">No payment records yet.</td></tr>}
+          </tbody>
         </table>
       </div>
+      {payments.some((payment) => payment.status === "Refund Pending") && <p className="mt-3 text-xs leading-5 text-amber-800">Refunds marked as pending must be completed from the SSLCommerz merchant panel before you mark them refunded.</p>}
     </section>
   );
 }

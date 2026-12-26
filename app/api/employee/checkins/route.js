@@ -1,4 +1,4 @@
-const { connect, ObjectId } = require('../../../../lib/db');
+const { connect, getCollection, ObjectId } = require('../../../../lib/db');
 const { requireUser, jsonResponse } = require('../../../../lib/auth');
 const EmployeeCheckIn = require('../../../../models/EmployeeCheckIn');
 const {
@@ -11,6 +11,7 @@ const {
 const { z } = require('zod');
 const ProjectPhase = require('../../../../models/ProjectPhase');
 const { phaseDefinitions, progressStatus, ensureProjectPhases, refreshProjectProgress } = require('../../../../lib/projectSdlc');
+const { logEmployeeProjectError } = require('../../../../lib/employeeProjectErrors');
 
 const phaseUpdateSchema = z.object({
   name: z.enum(phaseDefinitions.map((phase) => phase.name)),
@@ -29,6 +30,32 @@ const checkinSchema = z.object({
     context.addIssue({ code: z.ZodIssueCode.custom, message: 'Include each SDLC phase exactly once.' });
   }
 });
+
+export async function GET(req) {
+  try {
+    const { user, response } = await requireUser(req, ['EMPLOYEE']);
+    if (response) return response;
+    const projectId = new URL(req.url).searchParams.get('projectId');
+    if (!projectId || !ObjectId.isValid(projectId)) return jsonResponse({ message: 'Invalid project ID.' }, 400);
+
+    await connect();
+    const access = await getAssignedProject(projectId, user._id);
+    if (!access.project) return jsonResponse({ message: access.message }, access.status);
+    const collection = await getCollection('employeeCheckIns');
+    const ids = [access.project._id, access.project._id.toString()];
+    const weekStartDate = getIsoWeekStart();
+    const checkin = await collection.findOne({
+      projectId: { $in: ids },
+      employeeId: { $in: [user._id, user._id.toString()] },
+      weekStartDate,
+    });
+    return jsonResponse({ checkin, weekStartDate }, 200, { 'Cache-Control': 'no-store' });
+  } catch (error) {
+    const code = 'EPR-CHECKIN';
+    logEmployeeProjectError(code, error);
+    return jsonResponse({ message: 'Unable to load your weekly check-in right now.', code }, 500);
+  }
+}
 
 export async function POST(req) {
   try {
@@ -96,7 +123,8 @@ export async function POST(req) {
     if (error.code === 11000) {
       return jsonResponse({ message: 'You have already submitted this week’s check-in for this project.' }, 409);
     }
-    console.error('[employee/checkins] Failed to submit check-in', error);
-    return jsonResponse({ message: 'Unable to submit your check-in right now.' }, 500);
+    const code = 'EPR-CHECKIN-SAVE';
+    logEmployeeProjectError(code, error);
+    return jsonResponse({ message: 'Unable to submit your check-in right now.', code }, 500);
   }
 }
